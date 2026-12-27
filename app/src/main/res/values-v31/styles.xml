@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0D0A1E</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowSplashScreenBackground">#0D0A1E</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+
+    <!-- Системная заставка Android 12+: только фон в тон выбранной иконке, без огромной иконки.
+         Сразу после неё показывается собственная анимированная заставка. -->
+    <style name="AppThemeIconDefault" parent="@style/AppTheme">
+        <item name="android:windowBackground">#0D0A1E</item>
+        <item name="android:windowSplashScreenBackground">#0D0A1E</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconMint" parent="@style/AppTheme">
+        <item name="android:windowBackground">#071714</item>
+        <item name="android:windowSplashScreenBackground">#071714</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconSunset" parent="@style/AppTheme">
+        <item name="android:windowBackground">#170911</item>
+        <item name="android:windowSplashScreenBackground">#170911</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconNight" parent="@style/AppTheme">
+        <item name="android:windowBackground">#07070A</item>
+        <item name="android:windowSplashScreenBackground">#07070A</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconOcean" parent="@style/AppTheme">
+        <item name="android:windowBackground">#05101F</item>
+        <item name="android:windowSplashScreenBackground">#05101F</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconForest" parent="@style/AppTheme">
+        <item name="android:windowBackground">#07130C</item>
+        <item name="android:windowSplashScreenBackground">#07130C</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconBerry" parent="@style/AppTheme">
+        <item name="android:windowBackground">#1E0713</item>
+        <item name="android:windowSplashScreenBackground">#1E0713</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconGold" parent="@style/AppTheme">
+        <item name="android:windowBackground">#161005</item>
+        <item name="android:windowSplashScreenBackground">#161005</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconRed" parent="@style/AppTheme">
+        <item name="android:windowBackground">#2A070D</item>
+        <item name="android:windowSplashScreenBackground">#2A070D</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+    <style name="AppThemeIconBlue" parent="@style/AppTheme">
+        <item name="android:windowBackground">#061633</item>
+        <item name="android:windowSplashScreenBackground">#061633</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
+    </style>
+</resources>

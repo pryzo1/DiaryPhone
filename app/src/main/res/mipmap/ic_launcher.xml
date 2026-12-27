@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Фон -->
+    <path
+        android:pathData="M10,2h28a8,8 0 0 1 8,8v28a8,8 0 0 1 -8,8h-28a8,8 0 0 1 -8,-8v-28a8,8 0 0 1 8,-8z"
+        android:fillColor="#221B3D" />
+
+    <!-- Обложка дневника -->
+    <path
+        android:pathData="M15,8h18a2,2 0 0 1 2,2v28a2,2 0 0 1 -2,2h-18a2,2 0 0 1 -2,-2v-28a2,2 0 0 1 2,-2z"
+        android:fillColor="#FFFFFF" />
+
+    <!-- Корешок -->
+    <path
+        android:pathData="M15,8h5v32h-5a2,2 0 0 1 -2,-2v-28a2,2 0 0 1 2,-2z"
+        android:fillColor="#7C5CFF" />
+
+    <!-- Пружинки -->
+    <path
+        android:pathData="M15,13h4v3h-4zM15,22h4v3h-4zM15,31h4v3h-4z"
+        android:fillColor="#FFFFFF" />
+
+    <!-- Строки -->
+    <path
+        android:pathData="M23,17h11v2h-11zM23,23h11v2h-11zM23,29h8v2h-8z"
+        android:fillColor="#7C5CFF" />
+
+    <!-- Закладка -->
+    <path
+        android:pathData="M29,8v9l-2.5,-2 -2.5,2v-9z"
+        android:fillColor="#FF6B9D" />
+</vector>

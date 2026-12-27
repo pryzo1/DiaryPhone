@@ -1,0 +1,14 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.cxx/
+*.apk
+*.idsig
+local.properties
+
+# IDE
+.idea/
+*.iml

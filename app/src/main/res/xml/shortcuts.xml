@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="grades"
+        android:enabled="true"
+        android:icon="@drawable/ic_star"
+        android:shortcutShortLabel="@string/shortcut_grades"
+        android:shortcutLongLabel="@string/shortcut_grades_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ru.absol.diaryphone"
+            android:targetClass="ru.absol.diaryphone.MainActivity">
+            <extra
+                android:name="diary_open_tab"
+                android:value="0" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="study"
+        android:enabled="true"
+        android:icon="@drawable/ic_school"
+        android:shortcutShortLabel="@string/shortcut_homework"
+        android:shortcutLongLabel="@string/shortcut_homework_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ru.absol.diaryphone"
+            android:targetClass="ru.absol.diaryphone.MainActivity">
+            <extra
+                android:name="diary_open_tab"
+                android:value="1" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="messages"
+        android:enabled="true"
+        android:icon="@drawable/ic_message"
+        android:shortcutShortLabel="@string/shortcut_messages"
+        android:shortcutLongLabel="@string/shortcut_messages_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ru.absol.diaryphone"
+            android:targetClass="ru.absol.diaryphone.MainActivity">
+            <extra
+                android:name="diary_open_tab"
+                android:value="2" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="compose"
+        android:enabled="true"
+        android:icon="@drawable/ic_send"
+        android:shortcutShortLabel="@string/shortcut_compose"
+        android:shortcutLongLabel="@string/shortcut_compose_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ru.absol.diaryphone"
+            android:targetClass="ru.absol.diaryphone.MainActivity">
+            <extra
+                android:name="diary_open_tab"
+                android:value="2" />
+            <extra
+                android:name="diary_open_compose"
+                android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

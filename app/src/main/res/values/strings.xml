@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Дневник</string>
+    <string name="shortcut_grades">Оценки</string>
+    <string name="shortcut_grades_long">Открыть оценки</string>
+    <string name="shortcut_homework">Учёба</string>
+    <string name="shortcut_homework_long">Расписание и ДЗ</string>
+    <string name="shortcut_messages">Сообщения</string>
+    <string name="shortcut_messages_long">Открыть сообщения</string>
+    <string name="shortcut_compose">Написать</string>
+    <string name="shortcut_compose_long">Новое письмо</string>
+</resources>

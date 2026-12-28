@@ -54,7 +54,8 @@ fun LoginScreen(
     savedAccounts: List<SavedAccount> = emptyList(),
     onSelectSaved: (SavedAccount) -> Unit = {},
     addingAccount: Boolean = false,
-    onCancelAdd: () -> Unit = {}
+    onCancelAdd: () -> Unit = {},
+    onTryDemo: () -> Unit = {}
 ) {
     val colors = DiaryColors.current
     var showManual by remember { mutableStateOf(false) }
@@ -361,6 +362,41 @@ fun LoginScreen(
                     )
                 }
             }
+        }
+
+        if (!addingAccount && accounts.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .glassSurface(diaryShape(18))
+                    .clickable { if (!loading) onTryDemo() }
+                    .padding(vertical = 13.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_star),
+                    contentDescription = null,
+                    tint = colors.accentLight,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Посмотреть в демо-режиме",
+                    color = colors.accentLight,
+                    fontSize = 14.ssp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Без входа через Госуслуги: вымышленный ученик, оценки, расписание, ДЗ и письма",
+                color = colors.note,
+                fontSize = 10.ssp,
+                textAlign = TextAlign.Center,
+                lineHeight = 14.sp
+            )
         }
 
         Spacer(Modifier.height(16.dp))

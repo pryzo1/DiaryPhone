@@ -72,6 +72,8 @@ object Ota {
     const val KEY_SKIPPED = "ota_skipped_version"
     const val KEY_NOTIFIED = "ota_notified_version"
     const val KEY_LAST_CHECK = "ota_last_check"
+    /** versionCode, с которым приложение уже запускалось: по нему показываем «Что нового». */
+    const val KEY_LAST_RUN = "last_run_version_code"
 
     data class Info(
         val versionCode: Int,
@@ -468,6 +470,73 @@ fun UpdateDialog(
                         Text("Повторить", color = colors.accentLight, fontSize = 13.ssp, fontWeight = FontWeight.Bold)
                     }
                     UpdatePhase.Downloading -> {}
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Окно «Что нового» после обновления приложения: показывается один раз
+ * при первом запуске новой версии, текст берётся из update.json последнего релиза.
+ */
+@Composable
+fun WhatsNewDialog(
+    versionName: String,
+    notes: String,
+    onDismiss: () -> Unit
+) {
+    val colors = DiaryColors.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(diaryShape(26))
+                .background(colors.surface.copy(alpha = 0.97f))
+                .glassSurface(diaryShape(26))
+                .padding(16.dp)
+        ) {
+            Text(
+                "ЧТО НОВОГО",
+                color = colors.accentLight,
+                fontSize = 9.ssp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.5.sp
+            )
+            Text(
+                "Версия $versionName",
+                color = colors.text,
+                fontSize = 18.ssp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (notes.isNotBlank()) {
+                    notes
+                } else {
+                    "Приложение обновилось до версии $versionName. Спасибо, что пользуетесь «Дневником»!"
+                },
+                color = colors.text,
+                fontSize = 12.ssp,
+                lineHeight = 18.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState())
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        "Отлично",
+                        color = colors.accentLight,
+                        fontSize = 13.ssp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

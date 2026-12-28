@@ -918,6 +918,35 @@ fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null) {
 }
 
 @Composable
+fun DemoBanner(onExit: () -> Unit) {
+    val colors = DiaryColors.current
+    GlassCard(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        shape = diaryShape(18),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = painterResource(R.drawable.ic_star),
+                contentDescription = null,
+                tint = colors.accentLight,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Демо-режим · данные вымышленные",
+                color = colors.text,
+                fontSize = 12.ssp,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onExit) {
+                Text("Выйти", color = colors.accentLight, fontSize = 12.ssp)
+            }
+        }
+    }
+}
+
+@Composable
 fun LoadingState(text: String = "Загружаем дневник...") {
     val colors = DiaryColors.current
     Column(

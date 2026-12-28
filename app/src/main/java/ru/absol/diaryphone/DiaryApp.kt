@@ -165,15 +165,20 @@ fun DiaryApp() {
     var focusStudyDay by remember { mutableStateOf<String?>(null) }
     var composeNew by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
-    var lessons by remember { mutableStateOf(cached?.lessons ?: emptyList()) }
-    var subjects by remember { mutableStateOf(cached?.subjects ?: emptyList()) }
-    var updates by remember { mutableStateOf(cached?.updates ?: emptyList()) }
-    var allMarks by remember { mutableStateOf(cached?.allMarks ?: emptyList()) }
-    var homework by remember { mutableStateOf(cached?.homework ?: emptyList()) }
-    var homeworkDays by remember { mutableStateOf(cached?.homeworkDays ?: emptyList()) }
-    var weekSchedule by remember { mutableStateOf(cached?.weekSchedule ?: emptyList()) }
-    var finalSubjects by remember { mutableStateOf(cached?.finalSubjects ?: emptyList()) }
-    var isReal by remember { mutableStateOf(cached != null) }
+    // Демо-режим: посмотреть приложение без входа в Госуслуги на вымышленных данных.
+    var demoMode by rememberSaveable { mutableStateOf(false) }
+    var lessons by remember { mutableStateOf(if (demoMode) DemoData.lessons else cached?.lessons ?: emptyList()) }
+    var subjects by remember { mutableStateOf(if (demoMode) DemoData.grades else cached?.subjects ?: emptyList()) }
+    var updates by remember { mutableStateOf(if (demoMode) DemoData.updates else cached?.updates ?: emptyList()) }
+    var allMarks by remember { mutableStateOf(if (demoMode) DemoData.recentMarks else cached?.allMarks ?: emptyList()) }
+    var homework by remember { mutableStateOf(if (demoMode) DemoData.homework else cached?.homework ?: emptyList()) }
+    var homeworkDays by remember { mutableStateOf(if (demoMode) DemoData.homeworkDays else cached?.homeworkDays ?: emptyList()) }
+    var weekSchedule by remember { mutableStateOf(if (demoMode) DemoData.schedule else cached?.weekSchedule ?: emptyList()) }
+    var finalSubjects by remember { mutableStateOf(if (demoMode) DemoData.finalSubjects else cached?.finalSubjects ?: emptyList()) }
+    var isReal by remember { mutableStateOf(cached != null || demoMode) }
+    // «Что нового» после обновления приложения.
+    var whatsNewVersion by remember { mutableStateOf<String?>(null) }
+    var whatsNewNotes by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var crashReport by remember { mutableStateOf(prefs.getString("last_crash", null)) }
@@ -307,6 +312,7 @@ fun DiaryApp() {
     }
 
     fun refresh(authToken: String) {
+        if (demoMode) return
         scope.launch {
             loading = true
             error = null
@@ -489,7 +495,58 @@ fun DiaryApp() {
         fontFamilyId = "normal"
     }
 
+    fun startDemo() {
+        tabIndex = startTab
+        demoMode = true
+        token = null
+        isReal = true
+        error = null
+        authError = null
+        loading = false
+        lessons = DemoData.lessons
+        subjects = DemoData.grades
+        updates = DemoData.updates
+        allMarks = DemoData.recentMarks
+        homework = DemoData.homework
+        homeworkDays = DemoData.homeworkDays
+        weekSchedule = DemoData.schedule
+        finalSubjects = DemoData.finalSubjects
+        popupMark = null
+        popupVisible = false
+        showSearch = false
+        showAccountSwitcher = false
+        focusSubject = null
+        focusStudyDay = null
+        composeNew = false
+    }
+
+    fun exitDemo() {
+        demoMode = false
+        isReal = false
+        lessons = emptyList()
+        subjects = emptyList()
+        updates = emptyList()
+        allMarks = emptyList()
+        homework = emptyList()
+        homeworkDays = emptyList()
+        weekSchedule = emptyList()
+        finalSubjects = emptyList()
+        popupMark = null
+        popupVisible = false
+        showSearch = false
+        showAccountSwitcher = false
+        focusSubject = null
+        focusStudyDay = null
+        composeNew = false
+        error = null
+        tabIndex = startTab
+    }
+
     fun logout() {
+        if (demoMode) {
+            exitDemo()
+            return
+        }
         val current = token
         if (!current.isNullOrBlank()) {
             savedAccounts = AccountStore.remove(prefs, savedAccounts, current)
@@ -789,7 +846,9 @@ fun DiaryApp() {
 
     // Приводим включённую иконку в соответствие с сохранённым выбором.
     LaunchedEffect(Unit) {
-        AppIcons.apply(context, iconId)
+        withContext(Dispatchers.IO) {
+            AppIcons.apply(context, iconId)
+        }
     }
 
     val redirect by AuthBus.redirectUri.collectAsState()
@@ -813,15 +872,32 @@ fun DiaryApp() {
         }
     }
 
-    // Тихая автопроверка OTA-обновлений при запуске.
+    // Тихая автопроверка OTA-обновлений при запуске + «Что нового» после обновления.
     LaunchedEffect(Unit) {
-        if (!prefs.getBoolean(Ota.KEY_AUTO_CHECK, true)) return@LaunchedEffect
-        val (code, _) = Ota.currentVersion(context)
-        val info = withContext(Dispatchers.IO) { Ota.fetchLatest() } ?: return@LaunchedEffect
-        val skipped = prefs.getInt(Ota.KEY_SKIPPED, 0)
-        if (info.versionCode > code && info.versionCode != skipped) {
-            otaInfo = info
-            otaVisible = true
+        val (code, name) = Ota.currentVersion(context)
+        val previousCode = prefs.getInt(Ota.KEY_LAST_RUN, 0)
+        val justUpdated = previousCode in 1 until code
+        if (previousCode != code) {
+            prefs.edit().putInt(Ota.KEY_LAST_RUN, code).apply()
+        }
+        if (justUpdated) {
+            // Окно показываем сразу, текст «что нового» подставится из update.json.
+            whatsNewVersion = name
+            whatsNewNotes = ""
+        }
+        val autoCheck = prefs.getBoolean(Ota.KEY_AUTO_CHECK, true)
+        if (!justUpdated && !autoCheck) return@LaunchedEffect
+        val info = withContext(Dispatchers.IO) { Ota.fetchLatest() }
+        if (justUpdated) {
+            if (info != null && info.versionCode == code) {
+                whatsNewNotes = info.notes
+            }
+        } else if (info != null) {
+            val skipped = prefs.getInt(Ota.KEY_SKIPPED, 0)
+            if (info.versionCode > code && info.versionCode != skipped) {
+                otaInfo = info
+                otaVisible = true
+            }
         }
     }
 
@@ -879,7 +955,7 @@ fun DiaryApp() {
                     val wide = maxWidth >= 600.dp
                     DiaryBackdrop(backdropId)
 
-                    if (token.isNullOrBlank() || addingAccount) {
+                    if ((token.isNullOrBlank() && !demoMode) || addingAccount) {
                         LoginScreen(
                             loading = authLoading,
                             error = authError,
@@ -896,7 +972,8 @@ fun DiaryApp() {
                             savedAccounts = savedAccounts,
                             onSelectSaved = { account -> switchAccount(account) },
                             addingAccount = addingAccount,
-                            onCancelAdd = { cancelAddAccount() }
+                            onCancelAdd = { cancelAddAccount() },
+                            onTryDemo = { startDemo() }
                         )
                     } else if (!isReal) {
                         if (error != null) {
@@ -929,12 +1006,20 @@ fun DiaryApp() {
                                 PhoneTopBar(
                                     title = tabs.firstOrNull { it.id == tabIndex }?.label
                                         ?: tabs.first().label,
-                                    subtitle = todayLongTitle() + if (loading) " · обновление" else "",
-                                    isRefreshing = loading,
-                                    onRefresh = { token?.let { refresh(it) } },
+                                    subtitle = todayLongTitle() + when {
+                                        demoMode -> " · демо-режим"
+                                        loading -> " · обновление"
+                                        else -> ""
+                                    },
+                                    isRefreshing = loading && !demoMode,
+                                    onRefresh = {
+                                        if (!demoMode) token?.let { refresh(it) }
+                                    },
                                     onSearch = { showSearch = true },
-                                    accountLabel = headerAccountLabel,
-                                    onAccountClick = { showAccountSwitcher = true },
+                                    accountLabel = if (demoMode) "Демо" else headerAccountLabel,
+                                    onAccountClick = {
+                                        if (demoMode) exitDemo() else showAccountSwitcher = true
+                                    },
                                     compact = wide
                                 )
                             },
@@ -965,6 +1050,10 @@ fun DiaryApp() {
                                         .weight(1f)
                                         .fillMaxHeight()
                                 ) {
+                                if (demoMode) {
+                                    DemoBanner(onExit = { exitDemo() })
+                                    Spacer(Modifier.height(4.dp))
+                                }
                                 if (error != null) {
                                     ErrorBanner(
                                         message = error!!,
@@ -974,8 +1063,8 @@ fun DiaryApp() {
                                 }
 
                                 PullToRefreshBox(
-                                    isRefreshing = loading,
-                                    onRefresh = { token?.let { refresh(it) } },
+                                    isRefreshing = loading && !demoMode,
+                                    onRefresh = { if (!demoMode) token?.let { refresh(it) } },
                                     modifier = Modifier.fillMaxSize()
                                 ) {
                                     // Вкладки показываем сразу, без задержки на анимацию перехода;
@@ -1014,7 +1103,8 @@ fun DiaryApp() {
                                                 isReal = isReal,
                                                 openComposeRequest = composeNew,
                                                 onComposeRequestHandled = { composeNew = false },
-                                                wide = wide
+                                                wide = wide,
+                                                demo = demoMode
                                             )
                                             else -> Box(
                                                 Modifier.fillMaxSize(),
@@ -1090,7 +1180,9 @@ fun DiaryApp() {
                                                 onIconChange = { id ->
                                                     prefs.edit().putString("icon_id", id).apply()
                                                     iconId = id
-                                                    AppIcons.apply(context, id)
+                                                    scope.launch(Dispatchers.IO) {
+                                                        AppIcons.apply(context, id)
+                                                    }
                                                 },
                                                 startTab = startTab,
                                                 onStartTabChange = { index ->
@@ -1148,7 +1240,9 @@ fun DiaryApp() {
                                                 versionName = appVersion.second,
                                                 updateChecking = otaChecking,
                                                 onCheckUpdates = { checkUpdates(true) },
-                                                onLogout = { logout() }
+                                                onLogout = { logout() },
+                                                demoMode = demoMode,
+                                                onExitDemo = { exitDemo() }
                                             )
                                                 }
                                             }
@@ -1258,6 +1352,15 @@ fun DiaryApp() {
                                 processRedirect(AuthBus.parse(uri))
                             },
                             onClose = { browserUrl = null }
+                        )
+                    }
+
+                    // «Что нового» после обновления приложения.
+                    whatsNewVersion?.let { version ->
+                        WhatsNewDialog(
+                            versionName = version,
+                            notes = whatsNewNotes,
+                            onDismiss = { whatsNewVersion = null }
                         )
                     }
 

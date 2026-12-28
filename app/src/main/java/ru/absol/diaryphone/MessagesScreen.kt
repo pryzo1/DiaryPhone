@@ -213,7 +213,8 @@ fun MessagesScreen(
     isReal: Boolean = false,
     openComposeRequest: Boolean = false,
     onComposeRequestHandled: () -> Unit = {},
-    wide: Boolean = false
+    wide: Boolean = false,
+    demo: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -272,6 +273,13 @@ fun MessagesScreen(
 
     fun openMessage(item: MessageItem) {
         openedItem = item
+        if (demo) {
+            // В демо-режиме письмо берётся из встроенного набора, без сети.
+            detail = DemoData.messageDetail(item.id)
+            detailError = null
+            detailLoading = false
+            return
+        }
         // Сначала показываем сохранённую копию, затем обновляем из сети.
         val cached = MessageCache.loadDetail(context, item.id)
         detail = cached
@@ -297,7 +305,7 @@ fun MessagesScreen(
         }
     }
 
-    LaunchedEffect(token, isReal, folder, reloadTick) {
+    LaunchedEffect(token, isReal, folder, reloadTick, demo) {
         openedItem = null
         detail = null
         detailError = null
@@ -305,6 +313,14 @@ fun MessagesScreen(
         replyRecipient = null
         initialSubject = ""
         composeDraftKey = "new"
+        if (demo) {
+            messages = DemoData.messages(folder)
+            total = messages.size
+            page = 1
+            error = null
+            loading = false
+            return@LaunchedEffect
+        }
         if (isReal && token.isNotBlank()) {
             // Мгновенно показываем кэш выбранной папки, потом обновляем.
             val cached = withContext(Dispatchers.IO) { MessageCache.loadList(context, folder) }
@@ -354,7 +370,7 @@ fun MessagesScreen(
     }
 
     fun loadMore() {
-        if (loading || loadingMore || !isReal || token.isBlank()) return
+        if (loading || loadingMore || !isReal || token.isBlank() || demo) return
         val next = page + 1
         scope.launch {
             loadingMore = true
@@ -382,7 +398,7 @@ fun MessagesScreen(
         if (composeOpen) composeOpen = false else openedItem = null
     }
 
-    if (!isReal || token.isBlank()) {
+    if (!demo && (!isReal || token.isBlank())) {
         EmptyState(
             icon = R.drawable.ic_message,
             title = "Сообщения",
@@ -404,10 +420,18 @@ fun MessagesScreen(
             onOpen = { item -> openMessage(item) },
             onLoadMore = { loadMore() },
             onCompose = {
-                replyRecipient = null
-                initialSubject = ""
-                composeDraftKey = "new"
-                composeOpen = true
+                if (demo) {
+                    Toast.makeText(
+                        context,
+                        "В демо-режиме письма не отправляются",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    replyRecipient = null
+                    initialSubject = ""
+                    composeDraftKey = "new"
+                    composeOpen = true
+                }
             }
         )
     }
@@ -434,15 +458,23 @@ fun MessagesScreen(
                 onBack = { openedItem = null },
                 onRetry = { openedItem?.let { openMessage(it) } },
                 onReply = { d ->
-                    val recipient = if (folder == "inbox") d.from else d.to.firstOrNull()
-                    replyRecipient = recipient
-                    composeDraftKey = "reply:${d.id}"
-                    initialSubject = if (d.subject.startsWith("Re:", ignoreCase = true)) {
-                        d.subject
+                    if (demo) {
+                        Toast.makeText(
+                            context,
+                            "В демо-режиме письма не отправляются",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     } else {
-                        "Re: ${d.subject}"
+                        val recipient = if (folder == "inbox") d.from else d.to.firstOrNull()
+                        replyRecipient = recipient
+                        composeDraftKey = "reply:${d.id}"
+                        initialSubject = if (d.subject.startsWith("Re:", ignoreCase = true)) {
+                            d.subject
+                        } else {
+                            "Re: ${d.subject}"
+                        }
+                        composeOpen = true
                     }
-                    composeOpen = true
                 },
                 onDownload = { file -> startDownload(file) },
                 onDownloadAll = { files -> startDownloads(files) }

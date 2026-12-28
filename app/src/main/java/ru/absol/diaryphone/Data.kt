@@ -233,21 +233,15 @@ object DemoData {
         Lesson("12:20", "13:05", "История", "102", 5, "Орлова Е.Н.")
     )
 
-    val grades = listOf(
-        SubjectGrade("Математика", "М", 4.7f, listOf(5, 5, 4, 5, 4)),
-        SubjectGrade("Русский язык", "РУ", 4.3f, listOf(4, 5, 4, 4)),
-        SubjectGrade("Физика", "Ф", 4.8f, listOf(5, 5, 5, 4)),
-        SubjectGrade("Информатика", "И", 5.0f, listOf(5, 5, 5, 5)),
-        SubjectGrade("История", "ИС", 4.5f, listOf(4, 5, 5, 4)),
-        SubjectGrade("Английский", "АН", 4.6f, listOf(5, 4, 5, 4)),
-        SubjectGrade("Химия", "Х", 4.2f, listOf(4, 4, 5, 4))
-    )
-
-    val homework = listOf(
-        HomeworkItem("Математика", "Задачи 14.1–14.4", "завтра", true),
-        HomeworkItem("Русский язык", "Сочинение по тексту", "завтра", false),
-        HomeworkItem("Физика", "Лабораторная №7", "пн", false),
-        HomeworkItem("Английский", "Unit 5, упр. 3", "пт", true)
+    /** Базовые списки оценок по предметам: из них собираются и отметки с датами, и средние. */
+    val baseGrades = listOf(
+        Triple("Математика", "М", listOf(5, 5, 4, 5, 4)),
+        Triple("Русский язык", "РУ", listOf(4, 5, 4, 4)),
+        Triple("Физика", "Ф", listOf(5, 5, 5, 4)),
+        Triple("Информатика", "И", listOf(5, 5, 5, 5)),
+        Triple("История", "ИС", listOf(4, 5, 5, 4)),
+        Triple("Английский", "АН", listOf(5, 4, 5, 4)),
+        Triple("Химия", "Х", listOf(4, 4, 5, 4))
     )
 
     val weekDays = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб")
@@ -258,8 +252,115 @@ object DemoData {
     /** Демо-ДЗ по дням недели. */
     val homeworkDays: List<HomeworkDay> by lazy { buildDemoHomework() }
 
-    /** Демо «последние оценки». */
+    /** Демо-ДЗ общим списком (на случай, если дней нет). */
+    val homework: List<HomeworkItem> by lazy { homeworkDays.flatMap { it.items } }
+
+    /** Демо-отметки: все оценки с датами, типами работ и исправлениями (от новых к старым). */
     val recentMarks: List<MarkItem> by lazy { buildDemoMarks() }
+
+    /** Демо-предметы: средний балл считается по тем же отметкам, что видны в окне предмета. */
+    val grades: List<SubjectGrade> by lazy {
+        val bySubject = recentMarks.groupBy { it.subject }
+        baseGrades.map { (subject, emoji, values) ->
+            val marks = bySubject[subject].orEmpty().sortedByDescending { it.timestamp }
+            val numeric = marks.mapNotNull { it.numericValue }
+            SubjectGrade(
+                subject = subject,
+                emoji = emoji,
+                average = if (numeric.isEmpty()) 0f else numeric.average().toFloat(),
+                grades = values,
+                marks = marks
+            )
+        }
+    }
+
+    /** Демо-лента «последних оценок». */
+    val updates: List<MarkItem> by lazy { recentMarks.take(14) }
+
+    /** Демо-итоговые оценки по периодам. */
+    val finalSubjects: List<FinalSubject> by lazy {
+        listOf(
+            FinalSubject("Математика", listOf(FinalMark("I триместр", "5"), FinalMark("II триместр", "5"), FinalMark("Годовая", "5"))),
+            FinalSubject("Русский язык", listOf(FinalMark("I триместр", "4"), FinalMark("II триместр", "4"), FinalMark("Годовая", "4"))),
+            FinalSubject("Физика", listOf(FinalMark("I триместр", "5"), FinalMark("II триместр", "5"), FinalMark("Годовая", "5"))),
+            FinalSubject("Информатика", listOf(FinalMark("I триместр", "5"), FinalMark("II триместр", "5"), FinalMark("Годовая", "5"))),
+            FinalSubject("История", listOf(FinalMark("I триместр", "4"), FinalMark("II триместр", "5"), FinalMark("Годовая", "5"))),
+            FinalSubject("Английский", listOf(FinalMark("I триместр", "5"), FinalMark("II триместр", "4"), FinalMark("Годовая", "4"))),
+            FinalSubject("Химия", listOf(FinalMark("I триместр", "4"), FinalMark("II триместр", "4"), FinalMark("Годовая", "4")))
+        )
+    }
+
+    private val demoMathTeacher = MessageUser("demo-teacher-1", "Иванова Ирина Сергеевна", "учитель математики")
+    private val demoPhysicsTeacher = MessageUser("demo-teacher-2", "Соколов Дмитрий Павлович", "учитель физики")
+
+    /** Демо-письма во «Входящих». */
+    val messagesInbox: List<MessageItem> by lazy {
+        val now = System.currentTimeMillis()
+        listOf(
+            MessageItem(
+                id = "demo-1",
+                subject = "Домашнее задание на пятницу",
+                preview = "Не забудьте повторить формулы сокращённого умножения и разобрать задачи 14.1–14.4…",
+                dateLabel = "сегодня, 14:20",
+                timestamp = now - 3_600_000L,
+                from = demoMathTeacher,
+                unread = true
+            ),
+            MessageItem(
+                id = "demo-2",
+                subject = "Лабораторная работа №7",
+                preview = "В среду приносим тетради для лабораторной работы…",
+                dateLabel = "вчера, 18:05",
+                timestamp = now - 20 * 3_600_000L,
+                from = demoPhysicsTeacher,
+                unread = false
+            ),
+            MessageItem(
+                id = "demo-3",
+                subject = "Родительское собрание",
+                preview = "Уважаемые родители! 25 числа в 18:00 в актовом зале…",
+                dateLabel = "пн, 09:30",
+                timestamp = now - 3 * 86_400_000L,
+                from = MessageUser("demo-admin", "Администрация школы", ""),
+                unread = false
+            )
+        )
+    }
+
+    /** Демо-письма в «Исходящих». */
+    val messagesSent: List<MessageItem> by lazy {
+        listOf(
+            MessageItem(
+                id = "demo-4",
+                subject = "Re: Домашнее задание на пятницу",
+                preview = "Ирина Сергеевна, спасибо! Подскажите, номер 14.4 нужно оформлять в тетради…",
+                dateLabel = "сегодня, 15:02",
+                timestamp = System.currentTimeMillis() - 2_400_000L,
+                to = listOf(demoMathTeacher)
+            )
+        )
+    }
+
+    fun messages(folder: String): List<MessageItem> = if (folder == "sent") messagesSent else messagesInbox
+
+    /** Полный текст демо-письма. */
+    fun messageDetail(id: String): MessageDetail? {
+        val item = (messagesInbox + messagesSent).firstOrNull { it.id == id } ?: return null
+        val text = when (id) {
+            "demo-1" -> "Здравствуйте!\n\nНе забудьте повторить формулы сокращённого умножения и разобрать задачи 14.1–14.4 из учебника. В пятницу будет небольшая самостоятельная работа по этой теме.\n\nС уважением,\nИрина Сергеевна"
+            "demo-2" -> "В среду приносим тетради для лабораторной работы №7. Не забудьте повторить технику безопасности при работе с оборудованием.\n\nДмитрий Павлович"
+            "demo-3" -> "Уважаемые родители!\n\n25 числа в 18:00 в актовом зале состоится родительское собрание. Будем рады видеть вас!"
+            else -> "Ирина Сергеевна, спасибо! Подскажите, номер 14.4 нужно оформлять в тетради или можно на отдельном листе?\n\nС уважением, ученик"
+        }
+        return MessageDetail(
+            id = item.id,
+            subject = item.subject,
+            text = text,
+            dateLabel = item.dateLabel,
+            from = item.from,
+            to = item.to
+        )
+    }
 }
 
 private fun buildDemoSchedule(): List<ElJurApi.DaySchedule> {
@@ -325,31 +426,37 @@ private fun buildDemoHomework(): List<HomeworkDay> {
 }
 
 private fun buildDemoMarks(): List<MarkItem> {
-    val samples = listOf(
-        "Математика" to "5", "Русский язык" to "4", "Физика" to "5",
-        "Информатика" to "5", "История" to "4", "Английский" to "5",
-        "Химия" to "4", "Математика" to "5", "Русский язык" to "5",
-        "Физика" to "4", "Информатика" to "5", "История" to "5"
-    )
     val dateFormat = SimpleDateFormat("d MMM", Locale("ru"))
-    val marks = samples.mapIndexed { index, (subject, value) ->
-        val calendar = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -index) }
-        val title = when (index % 3) {
-            0 -> "Контрольная"
-            1 -> "Опрос"
-            else -> "Домашняя работа"
+    val titles = listOf("Контрольная", "Опрос", "Домашняя работа", "Самостоятельная работа")
+    val today = Calendar.getInstance()
+    val marks = mutableListOf<MarkItem>()
+    DemoData.baseGrades.forEachIndexed { subjectIndex, (subject, _, values) ->
+        values.forEachIndexed { index, value ->
+            // Раскидываем оценки по последним неделям, чтобы график и лента выглядели живыми.
+            val daysAgo = 1 + subjectIndex + index * 4 + (subjectIndex % 3)
+            val calendar = today.clone() as Calendar
+            calendar.add(Calendar.DAY_OF_YEAR, -daysAgo)
+            calendar.set(Calendar.HOUR_OF_DAY, 9 + (index % 4) * 2)
+            calendar.set(Calendar.MINUTE, 10 + subjectIndex * 5)
+            marks.add(
+                MarkItem(
+                    subject = subject,
+                    value = value.toString(),
+                    date = dateFormat.format(calendar.time),
+                    timestamp = calendar.timeInMillis,
+                    title = titles[(subjectIndex + index) % titles.size],
+                    previous = if (index > 0 && value < values[index - 1]) {
+                        values[index - 1]
+                    } else {
+                        null
+                    }
+                )
+            )
         }
-        MarkItem(
-            subject = subject,
-            value = value,
-            date = dateFormat.format(calendar.time),
-            timestamp = calendar.timeInMillis,
-            title = title,
-            previous = if (index == 1 || index == 4) value.toInt() - 1 else null
-        )
-    }.toMutableList()
-    // Демо-отметки без оценки: неявка и опоздание.
-    val passDay = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -2) }
+    }
+    // Демо-отметки без оценки: неявка и опоздание (в средний балл не идут).
+    val passDay = today.clone() as Calendar
+    passDay.add(Calendar.DAY_OF_YEAR, -2)
     marks.add(
         MarkItem(
             subject = "Физика",
@@ -360,7 +467,8 @@ private fun buildDemoMarks(): List<MarkItem> {
             counted = false
         )
     )
-    val absentDay = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -4) }
+    val absentDay = today.clone() as Calendar
+    absentDay.add(Calendar.DAY_OF_YEAR, -4)
     marks.add(
         MarkItem(
             subject = "Английский",
@@ -371,7 +479,7 @@ private fun buildDemoMarks(): List<MarkItem> {
             counted = false
         )
     )
-    return marks
+    return marks.sortedByDescending { it.timestamp }
 }
 
 fun todayTitle(): String {

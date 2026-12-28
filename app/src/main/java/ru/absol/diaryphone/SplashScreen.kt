@@ -191,7 +191,20 @@ private data class SplashStyle(
     val subtitle: Color
 )
 
-private fun splashStyle(iconId: String): SplashStyle = when (iconId) {
+private fun splashStyle(iconId: String): SplashStyle {
+    // Своя иконка из генератора: заставка в цветах выбранного фона.
+    AppIcons.customBackground(iconId)?.let { bg ->
+        return SplashStyle(
+            bg.splash.map { Color(it) },
+            Color(bg.glow),
+            Color(bg.secondary),
+            Color(bg.subtitle)
+        )
+    }
+    return legacySplashStyle(iconId)
+}
+
+private fun legacySplashStyle(iconId: String): SplashStyle = when (iconId) {
     "mint" -> SplashStyle(
         listOf(Color(0xFF071714), Color(0xFF0F2622), Color(0xFF163830)),
         Color(0xFF39D2B4),

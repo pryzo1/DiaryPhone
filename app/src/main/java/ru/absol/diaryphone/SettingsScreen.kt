@@ -111,11 +111,14 @@ fun SettingsScreen(
     versionName: String,
     updateChecking: Boolean,
     onCheckUpdates: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    demoMode: Boolean = false,
+    onExitDemo: () -> Unit = {}
 ) {
     val colors = DiaryColors.current
     val context = LocalContext.current
     var confirmLogout by remember { mutableStateOf(false) }
+    var showIconBuilder by remember { mutableStateOf(false) }
     var batteryUnrestricted by remember {
         mutableStateOf(BatteryOptimization.isIgnoring(context))
     }
@@ -150,6 +153,9 @@ fun SettingsScreen(
     val isDefaultStyle = abs(uiStyle.glassOpacity - DiaryUiStyle.DEFAULT_GLASS) < 0.005f &&
         abs(uiStyle.cornerScale - DiaryUiStyle.DEFAULT_CORNER) < 0.005f &&
         abs(uiStyle.backdropDim - DiaryUiStyle.DEFAULT_BACKDROP_DIM) < 0.005f
+    val customIcon = remember(iconId) {
+        AppIcons.all.firstOrNull { it.id == iconId && AppIcons.isCustom(it.id) }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -300,8 +306,13 @@ fun SettingsScreen(
             }
         }
 
-        item { SectionHeader("Иконка приложения") }
-        AppIcons.all.chunked(2).forEach { pair ->
+        item {
+            SectionHeader(
+                "Иконка приложения",
+                trailing = if (AppIcons.isCustom(iconId)) "своя" else null
+            )
+        }
+        AppIcons.stock.chunked(2).forEach { pair ->
             item {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -317,6 +328,59 @@ fun SettingsScreen(
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
+            }
+        }
+        if (customIcon != null) {
+            item {
+                IconOptionCard(
+                    option = customIcon,
+                    selected = true,
+                    onClick = { showIconBuilder = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        item {
+            GlassCard(contentPadding = PaddingValues(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_palette),
+                            contentDescription = null,
+                            tint = colors.accentLight,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Генератор иконок",
+                            color = colors.text,
+                            fontSize = 13.ssp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Соберите свою: 8 фонов × 8 символов, заставка подстроится под фон",
+                            color = colors.textMuted,
+                            fontSize = 10.ssp,
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                SmallButton(
+                    label = if (customIcon != null) "Изменить свою иконку" else "Собрать свою иконку",
+                    icon = R.drawable.ic_palette,
+                    filled = true,
+                    onClick = { showIconBuilder = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
         item { SectionHeader("Стартовая вкладка") }
@@ -365,6 +429,8 @@ fun SettingsScreen(
             }
         }
 
+        // В демо-режиме нет аккаунта, поэтому уведомления и фоновая работа не настраиваются.
+        if (!demoMode) {
         item { SectionHeader("Уведомления") }
         item {
             GlassCard(contentPadding = PaddingValues(16.dp)) {
@@ -548,6 +614,8 @@ fun SettingsScreen(
             }
         }
 
+        }
+
         item { SectionHeader("Резервная копия") }
         item {
             GlassCard(contentPadding = PaddingValues(16.dp)) {
@@ -579,6 +647,27 @@ fun SettingsScreen(
             }
         }
 
+        if (demoMode) {
+            item { SectionHeader("Демо-режим") }
+            item {
+                GlassCard(contentPadding = PaddingValues(16.dp)) {
+                    Text(
+                        "Сейчас открыт демо-режим: ученик, оценки, расписание, ДЗ и письма вымышленные. Вход в Госуслуги не нужен, настоящий аккаунт не затронут.",
+                        color = colors.textMuted,
+                        fontSize = 11.ssp,
+                        lineHeight = 16.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    SmallButton(
+                        label = "Выйти из демо-режима",
+                        icon = R.drawable.ic_logout,
+                        filled = true,
+                        onClick = onExitDemo,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        } else {
         item {
             SectionHeader(
                 "Аккаунты",
@@ -690,6 +779,7 @@ fun SettingsScreen(
                 )
             }
         }
+        }
 
         item { SectionHeader("О приложении") }
         item {
@@ -741,6 +831,17 @@ fun SettingsScreen(
             }
         }
 
+    }
+
+    if (showIconBuilder) {
+        IconBuilderDialog(
+            currentId = iconId,
+            onApply = { id ->
+                showIconBuilder = false
+                onIconChange(id)
+            },
+            onDismiss = { showIconBuilder = false }
+        )
     }
 
     if (confirmLogout) {

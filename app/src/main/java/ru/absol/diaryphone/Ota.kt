@@ -3,6 +3,7 @@ package ru.absol.diaryphone
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -49,7 +50,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * OTA-обновления через GitHub Releases.
@@ -67,6 +70,7 @@ object Ota {
         "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest/download/update.json"
     const val APK_URL =
         "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest/download/$APK_ASSET"
+    const val RELEASES_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
 
     const val KEY_AUTO_CHECK = "ota_auto_check"
     const val KEY_SKIPPED = "ota_skipped_version"
@@ -74,6 +78,8 @@ object Ota {
     const val KEY_LAST_CHECK = "ota_last_check"
     /** versionCode, с которым приложение уже запускалось: по нему показываем «Что нового». */
     const val KEY_LAST_RUN = "last_run_version_code"
+    /** Префикс ключа с датой релиза (ISO) для versionCode: ota_release_date_15. */
+    const val KEY_RELEASE_DATE_PREFIX = "ota_release_date_"
 
     data class Info(
         val versionCode: Int,
@@ -81,8 +87,36 @@ object Ota {
         val apkUrl: String,
         val sha256: String,
         val notes: String,
-        val size: Long
+        val size: Long,
+        val publishedAt: String = ""
     )
+
+    /** ISO-дата релиза из update.json → «28 декабря 2026». */
+    fun formatReleaseDate(raw: String): String {
+        val value = raw.trim()
+        if (value.isEmpty()) return ""
+        return try {
+            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+            parser.timeZone = TimeZone.getTimeZone("UTC")
+            val date = parser.parse(value) ?: return ""
+            SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(date)
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    /** Запоминает дату релиза из update.json, чтобы показывать её в настройках офлайн. */
+    fun storeReleaseDate(prefs: SharedPreferences, info: Info) {
+        if (info.publishedAt.isBlank() || info.versionCode <= 0) return
+        prefs.edit()
+            .putString(KEY_RELEASE_DATE_PREFIX + info.versionCode, info.publishedAt)
+            .apply()
+    }
+
+    fun releaseDateLabel(prefs: SharedPreferences, versionCode: Int): String {
+        if (versionCode <= 0) return ""
+        return formatReleaseDate(prefs.getString(KEY_RELEASE_DATE_PREFIX + versionCode, "") ?: "")
+    }
 
     /** Установленная версия: (versionCode, versionName). */
     fun currentVersion(context: Context): Pair<Int, String> {
@@ -113,7 +147,8 @@ object Ota {
                 apkUrl = apk,
                 sha256 = obj.optString("sha256", "").trim().lowercase(Locale.ROOT),
                 notes = obj.optString("notes", "").trim(),
-                size = obj.optLong("size", 0L)
+                size = obj.optLong("size", 0L),
+                publishedAt = obj.optString("publishedAt", "").trim()
             )
         } catch (e: Exception) {
             null

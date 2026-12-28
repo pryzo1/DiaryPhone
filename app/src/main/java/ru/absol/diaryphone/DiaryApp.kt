@@ -155,6 +155,9 @@ fun DiaryApp() {
     var otaInfo by remember { mutableStateOf<Ota.Info?>(null) }
     var otaVisible by remember { mutableStateOf(false) }
     var otaChecking by remember { mutableStateOf(false) }
+    // Канал обновлений в настройках: автопроверка при запуске и дата релиза установленной версии.
+    var autoCheckUpdates by remember { mutableStateOf(prefs.getBoolean(Ota.KEY_AUTO_CHECK, true)) }
+    var releaseDate by remember { mutableStateOf(Ota.releaseDateLabel(prefs, appVersion.first)) }
     var notifyEnabled by remember { mutableStateOf(prefs.getBoolean(DiaryNotifications.KEY_ENABLED, false)) }
     var notifyInterval by remember { mutableIntStateOf(prefs.getInt(DiaryNotifications.KEY_INTERVAL, 60)) }
     var notifyGrades by remember { mutableStateOf(prefs.getBoolean(DiaryNotifications.KEY_GRADES, true)) }
@@ -462,6 +465,10 @@ fun DiaryApp() {
                     ).show()
                 }
                 return@launch
+            }
+            Ota.storeReleaseDate(prefs, info)
+            if (info.versionCode == appVersion.first) {
+                releaseDate = Ota.formatReleaseDate(info.publishedAt)
             }
             if (info.versionCode > appVersion.first) {
                 otaInfo = info
@@ -888,6 +895,12 @@ fun DiaryApp() {
         val autoCheck = prefs.getBoolean(Ota.KEY_AUTO_CHECK, true)
         if (!justUpdated && !autoCheck) return@LaunchedEffect
         val info = withContext(Dispatchers.IO) { Ota.fetchLatest() }
+        if (info != null) {
+            Ota.storeReleaseDate(prefs, info)
+            if (info.versionCode == code) {
+                releaseDate = Ota.formatReleaseDate(info.publishedAt)
+            }
+        }
         if (justUpdated) {
             if (info != null && info.versionCode == code) {
                 whatsNewNotes = info.notes
@@ -1242,7 +1255,16 @@ fun DiaryApp() {
                                                 onCheckUpdates = { checkUpdates(true) },
                                                 onLogout = { logout() },
                                                 demoMode = demoMode,
-                                                onExitDemo = { exitDemo() }
+                                                onExitDemo = { exitDemo() },
+                                                versionCode = appVersion.first,
+                                                releaseDate = releaseDate,
+                                                autoCheckUpdates = autoCheckUpdates,
+                                                onAutoCheckUpdatesChange = { value ->
+                                                    prefs.edit()
+                                                        .putBoolean(Ota.KEY_AUTO_CHECK, value)
+                                                        .apply()
+                                                    autoCheckUpdates = value
+                                                }
                                             )
                                                 }
                                             }

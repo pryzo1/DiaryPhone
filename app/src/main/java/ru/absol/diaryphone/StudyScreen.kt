@@ -111,6 +111,14 @@ fun StudyScreen(
     val days = remember(schedule, lessons, homeworkDays, homework, isReal, todayKey) {
         buildStudyDays(schedule, lessons, homeworkDays, homework, isReal, todayKey)
     }
+    // Отметки по дням считаем один раз на весь экран, а не при каждом выборе дня.
+    val marksByDay = remember(marks) {
+        marks
+            .asSequence()
+            .filter { it.timestamp > 0L }
+            .sortedBy { it.timestamp }
+            .groupBy { markDayKey(it.timestamp) }
+    }
     val selectorDays = remember(days) { days.map { it.key to it.label } }
     val initialKey = remember(days) { pickInitialDay(days, todayKey) }
     var selectedKey by remember(days) { mutableStateOf(initialKey) }
@@ -210,7 +218,7 @@ fun StudyScreen(
     val dayPage: @Composable (StudyDay) -> Unit = { day ->
         StudyDayList(
             day = day,
-            marks = marks,
+            dayMarks = marksByDay[day.key].orEmpty(),
             todayKey = todayKey,
             doneKeys = doneKeys,
             keyFor = { item -> keyFor(day.key, item) },
@@ -385,7 +393,7 @@ private fun StudyDaysSidebar(
 @Composable
 private fun StudyDayList(
     day: StudyDay,
-    marks: List<MarkItem>,
+    dayMarks: List<MarkItem>,
     todayKey: String,
     doneKeys: Set<String>,
     keyFor: (HomeworkItem) -> String,
@@ -403,11 +411,8 @@ private fun StudyDayList(
     }
     val doneCount = day.homework.count { keyFor(it) in doneKeys }
     // Оценки, неявки и опоздания этого дня, сгруппированные по предмету.
-    val dayMarksBySubject = remember(day.key, marks) {
-        marks
-            .filter { markDayKey(it.timestamp) == day.key }
-            .sortedBy { it.timestamp }
-            .groupBy { normalizeSubjectName(it.subject) }
+    val dayMarksBySubject = remember(dayMarks) {
+        dayMarks.groupBy { normalizeSubjectName(it.subject) }
     }
     // ДЗ раскладываем прямо по урокам дня; то, что не совпало с уроком, покажем ниже.
     val homeworkMap = remember(day) { mapHomeworkToLessons(day.lessons, day.homework) }
@@ -1002,14 +1007,40 @@ private fun parseMinutes(time: String): Int = try {
 
 private fun markDayKey(timestamp: Long): String {
     if (timestamp <= 0L) return ""
-    return java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT)
-        .format(java.util.Date(timestamp))
+    val calendar = Calendar.getInstance()
+    calendar.timeInMillis = timestamp
+    val year = calendar.get(Calendar.YEAR)
+    val month = calendar.get(Calendar.MONTH) + 1
+    val day = calendar.get(Calendar.DAY_OF_MONTH)
+    return buildString(8) {
+        append(year)
+        if (month < 10) append('0')
+        append(month)
+        if (day < 10) append('0')
+        append(day)
+    }
 }
 
-fun normalizeSubjectName(name: String): String =
-    name.lowercase(java.util.Locale.ROOT)
-        .replace("ё", "е")
-        .replace(Regex("[^a-zа-я0-9]"), "")
+// Кэш нормализованных названий предметов: раньше на каждый вызов компилировался
+// Regex, и при открытии вкладок это давало заметную задержку.
+private val subjectKeyCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+private const val SUBJECT_KEY_CACHE_LIMIT = 1000
+
+fun normalizeSubjectName(name: String): String {
+    subjectKeyCache[name]?.let { return it }
+    val lowered = name.lowercase(java.util.Locale.ROOT)
+    val key = buildString(lowered.length) {
+        for (ch in lowered) {
+            when (ch) {
+                'ё' -> append('е')
+                in 'a'..'z', in 'а'..'я', in '0'..'9' -> append(ch)
+            }
+        }
+    }
+    if (subjectKeyCache.size >= SUBJECT_KEY_CACHE_LIMIT) subjectKeyCache.clear()
+    subjectKeyCache[name] = key
+    return key
+}
 
 /** Ищет отметки урока: сначала точное совпадение предмета, затем частичное. */
 private fun marksForSubject(

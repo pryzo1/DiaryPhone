@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -46,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,10 +59,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -1007,6 +1015,17 @@ fun DiaryApp() {
                                 if (selected != TAB_GRADES) focusSubject = null
                             }
                         }
+                        // Вкладки, которые уже открывали: после первого показа они остаются
+                        // в дереве композиции, поэтому переключение мгновенное, а прокрутка,
+                        // выбранный день и загруженные письма сохраняются.
+                        var visitedTabs by remember { mutableStateOf(setOf(tabIndex)) }
+                        val initialTabId = remember { tabIndex }
+                        // Позиция вкладки, с которой начался переход (для направления анимации).
+                        val previousTabPosition = remember { intArrayOf(tabPosition) }
+                        SideEffect { previousTabPosition[0] = tabPosition }
+                        LaunchedEffect(tabIndex) {
+                            if (tabIndex !in visitedTabs) visitedTabs = visitedTabs + tabIndex
+                        }
                         val headerAccountLabel = studentName.ifBlank {
                             savedAccounts.firstOrNull { it.token == token }?.displayTitle
                                 ?: accountLogin?.takeIf { it.isNotBlank() }
@@ -1080,10 +1099,23 @@ fun DiaryApp() {
                                     onRefresh = { if (!demoMode) token?.let { refresh(it) } },
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    // Вкладки показываем сразу, без задержки на анимацию перехода;
-                                    // плавность обеспечивает переезжающая плашка в навигации.
+                                    // Вкладки после первого открытия остаются в дереве композиции:
+                                    // переключение мгновенное, состояние экранов сохраняется.
                                     Box(Modifier.fillMaxSize()) {
-                                        when (tabIndex) {
+                                        tabs.forEachIndexed { position, tab ->
+                                            val id = tab.id
+                                            val active = id == tabIndex
+                                            if (active || id in visitedTabs) {
+                                                key(id) {
+                                                    TabPane(
+                                                        active = active,
+                                                        panePosition = position,
+                                                        activePosition = tabPosition,
+                                                        fromPosition = previousTabPosition[0],
+                                                        animateOnFirstShow = id != initialTabId,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    ) {
+                                                        when (id) {
                                             TAB_GRADES -> GradesScreen(
                                                 subjects = subjects,
                                                 updates = updates,
@@ -1266,6 +1298,10 @@ fun DiaryApp() {
                                                     autoCheckUpdates = value
                                                 }
                                             )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1432,5 +1468,91 @@ private fun StartupError(message: String, onRetry: () -> Unit, onLogout: () -> U
                 Text("Выйти из аккаунта", color = colors.textMuted, fontSize = 14.ssp)
             }
         }
+    }
+}
+
+/**
+ * Одна вкладка в общем контейнере. При переключении плавно появляется/исчезает
+ * (лёгкий сдвиг в сторону вкладки + масштаб), но не уничтожается: состояние экрана
+ * сохраняется, а повторное открытие происходит мгновенно.
+ *
+ * Анимация идёт через graphicsLayer: кадры не вызывают рекомпозицию экрана.
+ */
+@Composable
+private fun TabPane(
+    active: Boolean,
+    panePosition: Int,
+    activePosition: Int,
+    fromPosition: Int,
+    animateOnFirstShow: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    // progress: 0 — вкладка на месте, 1 — скрыта (сдвинута в сторону и прозрачна).
+    val progress = remember {
+        Animatable(
+            when {
+                !active -> 1f
+                animateOnFirstShow -> 1f
+                else -> 0f
+            }
+        )
+    }
+    // Сторона появления/ухода (-1 слева, +1 справа). Пока вкладка активна,
+    // сторона не пересчитывается, чтобы сдвиг не менял направление на лету.
+    val side = remember {
+        floatArrayOf(
+            when {
+                panePosition < fromPosition -> -1f
+                panePosition > fromPosition -> 1f
+                else -> 1f
+            }
+        )
+    }
+    if (active) {
+        if (panePosition != fromPosition) {
+            side[0] = if (panePosition < fromPosition) -1f else 1f
+        }
+    } else {
+        side[0] = if (panePosition < activePosition) -1f else 1f
+    }
+    LaunchedEffect(active) {
+        progress.animateTo(
+            targetValue = if (active) 0f else 1f,
+            animationSpec = tween(
+                durationMillis = if (active) 240 else 170,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+    // Скрытые вкладки не перехватывают касания и не читаются TalkBack-ом.
+    val hiddenGuard = if (active) {
+        Modifier
+    } else {
+        Modifier
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .clearAndSetSemantics { }
+    }
+    Box(
+        modifier
+            .fillMaxSize()
+            .zIndex(if (active) 1f else 0f)
+            .graphicsLayer {
+                val p = progress.value
+                alpha = 1f - p
+                translationX = side[0] * p * 0.055f * size.width
+                val scale = 1f - 0.02f * p
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(hiddenGuard)
+    ) {
+        content()
     }
 }

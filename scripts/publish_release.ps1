@@ -1,5 +1,6 @@
 ﻿param(
     [string]$Notes = "",
+    [string]$NotesFile = "",
     [string]$Repo = "pryzo1/DiaryPhone",
     [switch]$SkipBuild
 )
@@ -45,6 +46,11 @@ if ($workspace) { Copy-Item $apkSrc $workspaceApk -Force -ErrorAction SilentlyCo
 
 $hash = (Get-FileHash $apkAsset -Algorithm SHA256).Hash.ToLowerInvariant()
 $size = (Get-Item $apkAsset).Length
+# -NotesFile (UTF-8) надёжнее для кириллицы, чем -Notes через командную строку.
+if ($NotesFile) {
+    if (-not (Test-Path $NotesFile)) { throw "Файл с описанием не найден: $NotesFile" }
+    $Notes = [IO.File]::ReadAllText($NotesFile, [Text.Encoding]::UTF8).Trim()
+}
 if (-not $Notes) { $Notes = "Обновление Дневника до версии $versionName." }
 $publishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 $update = [ordered]@{
@@ -58,6 +64,8 @@ $update = [ordered]@{
 } | ConvertTo-Json
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllText((Join-Path $stage 'update.json'), $update, $utf8NoBom)
+$notesAsset = Join-Path $stage 'notes.txt'
+[IO.File]::WriteAllText($notesAsset, $Notes, $utf8NoBom)
 
 # Публикация релиза на GitHub (обновляем ассеты, если релиз с таким тегом уже есть).
 $prevPref = $ErrorActionPreference
@@ -67,8 +75,11 @@ $exists = ($LASTEXITCODE -eq 0)
 $ErrorActionPreference = $prevPref
 if ($exists) {
     & $gh release upload $tag --repo $Repo $apkAsset (Join-Path $stage 'update.json') --clobber
+    if ($LASTEXITCODE -eq 0) {
+        & $gh release edit $tag --repo $Repo --notes-file $notesAsset
+    }
 } else {
-    & $gh release create $tag --repo $Repo $apkAsset (Join-Path $stage 'update.json') --title "Дневник $versionName" --notes $Notes --latest
+    & $gh release create $tag --repo $Repo $apkAsset (Join-Path $stage 'update.json') --title "Дневник $versionName" --notes-file $notesAsset --latest
 }
 if ($LASTEXITCODE -ne 0) { throw 'Не удалось опубликовать релиз' }
 Write-Host "Готово: https://github.com/$Repo/releases/tag/$tag"

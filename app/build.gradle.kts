@@ -1,7 +1,27 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Release-подпись: свойства ищутся в DIARYPHONE_KEYSTORE_PROPERTIES, затем
+// ../backups/diaryphone-release.properties (вне репозитория), затем keystore.properties.
+val releaseKeystorePropsFile: File? = listOfNotNull(
+    System.getenv("DIARYPHONE_KEYSTORE_PROPERTIES")?.let { file(it) },
+    rootProject.file("../backups/diaryphone-release.properties"),
+    rootProject.file("keystore.properties")
+).firstOrNull { it.isFile }
+
+val releaseKeystoreProps = Properties().apply {
+    releaseKeystorePropsFile?.inputStream()?.use { load(it) }
+}
+
+val releaseStoreFile: File? = releaseKeystoreProps.getProperty("storeFile")?.let { path ->
+    val f = File(path)
+    if (f.isAbsolute) f else File(releaseKeystorePropsFile!!.parentFile, path)
 }
 
 android {
@@ -12,8 +32,8 @@ android {
         applicationId = "ru.absol.diaryphone"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.15"
+        versionCode = 17
+        versionName = "1.16"
     }
 
     buildFeatures {
@@ -25,10 +45,24 @@ android {
         disable += "NullSafeMutableLiveData"
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseKeystoreProps.getProperty("storePassword")
+                keyAlias = releaseKeystoreProps.getProperty("keyAlias")
+                keyPassword = releaseKeystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Свой release-ключ (CN=DiaryPhone), а не публичный debug-ключ:
+            // без application-debuggable и без подписи CN=Android Debug.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

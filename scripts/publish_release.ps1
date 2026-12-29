@@ -12,6 +12,19 @@ $workspace = Split-Path -Parent $repoDir
 $gradle = Join-Path $repoDir 'gradlew.bat'
 $gradleFile = Join-Path $repoDir 'app\build.gradle.kts'
 
+$jdk = Join-Path $workspace 'toolchain\jdk17\jdk-17.0.21.1+2'
+if (Test-Path $jdk) {
+    $env:JAVA_HOME = $jdk
+    $env:PATH = "$jdk\bin;$env:PATH"
+}
+
+# Где лежат свойства release-ключа (тот же порядок поиска, что в app/build.gradle.kts).
+$keystorePropsCandidates = @()
+if ($env:DIARYPHONE_KEYSTORE_PROPERTIES) { $keystorePropsCandidates += $env:DIARYPHONE_KEYSTORE_PROPERTIES }
+$keystorePropsCandidates += (Join-Path $workspace 'backups\diaryphone-release.properties')
+$keystorePropsCandidates += (Join-Path $repoDir 'keystore.properties')
+$keystoreProps = $keystorePropsCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+
 $gh = Join-Path $workspace 'toolchain\gh\bin\gh.exe'
 if (-not (Test-Path $gh)) { $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source }
 if (-not $gh) { throw 'Не найден GitHub CLI (gh). Установите gh или добавьте его в PATH.' }
@@ -24,16 +37,34 @@ $tag = "v$versionName"
 Write-Host "Версия: $versionName (versionCode $versionCode), тег $tag"
 
 if (-not $SkipBuild) {
-    $jdk = Join-Path $workspace 'toolchain\jdk17\jdk-17.0.21.1+2'
-    if (Test-Path $jdk) {
-        $env:JAVA_HOME = $jdk
-        $env:PATH = "$jdk\bin;$env:PATH"
+    if (-not $keystoreProps) {
+        throw 'Не найден файл свойств release-ключа (backups\diaryphone-release.properties) — release-сборка невозможна.'
     }
-    & $gradle -p $repoDir assembleDebug --no-daemon
+    & $gradle -p $repoDir assembleRelease --no-daemon
     if ($LASTEXITCODE -ne 0) { throw 'Сборка не удалась' }
 }
-$apkSrc = Join-Path $repoDir 'app\build\outputs\apk\debug\app-debug.apk'
+$apkSrc = Join-Path $repoDir 'app\build\outputs\apk\release\app-release.apk'
 if (-not (Test-Path $apkSrc)) { throw "APK не найден: $apkSrc" }
+
+# Проверка, что APK не отладочный и подписан release-ключом DiaryPhone.
+$buildTools = Join-Path $workspace 'toolchain\sdk\build-tools\35.0.0'
+$aapt = Join-Path $buildTools 'aapt.exe'
+if (Test-Path $aapt) {
+    $badging = & $aapt dump badging $apkSrc 2>$null
+    if ($badging -match 'application-debuggable') { throw 'APK помечен как application-debuggable — релиз не публикуется' }
+}
+$apksigner = Join-Path $buildTools 'apksigner.bat'
+if (Test-Path $apksigner) {
+    $prevSigPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $sigOut = & $apksigner verify --print-certs $apkSrc 2>&1 | ForEach-Object { "$_" }
+    $sigCode = $LASTEXITCODE
+    $ErrorActionPreference = $prevSigPref
+    if ($sigCode -ne 0) { throw "Подпись APK не прошла проверку:`n$($sigOut -join "`n")" }
+    $dn = $sigOut | Where-Object { $_ -match 'Signer #1 certificate DN:' } | Select-Object -First 1
+    if ($dn -notmatch 'CN=DiaryPhone') { throw "APK подписан не release-ключом DiaryPhone: $dn" }
+    Write-Host $dn.Trim()
+}
 
 # Папка для ассетов релиза.
 $stage = Join-Path $env:TEMP "diaryphone-release-$tag"
@@ -41,7 +72,7 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
 $apkAsset = Join-Path $stage 'DnevnikPhone.apk'
 Copy-Item $apkSrc $apkAsset -Force
-$workspaceApk = Join-Path $workspace 'DnevnikPhone-debug.apk'
+$workspaceApk = Join-Path $workspace 'DnevnikPhone.apk'
 if ($workspace) { Copy-Item $apkSrc $workspaceApk -Force -ErrorAction SilentlyContinue }
 
 $hash = (Get-FileHash $apkAsset -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -51,7 +82,8 @@ if ($NotesFile) {
     if (-not (Test-Path $NotesFile)) { throw "Файл с описанием не найден: $NotesFile" }
     $Notes = [IO.File]::ReadAllText($NotesFile, [Text.Encoding]::UTF8).Trim()
 }
-if (-not $Notes) { $Notes = "Обновление Дневника до версии $versionName." }
+# Описание не обязательно: если его не передали, оставляем пустым — ни в окне
+# обновления, ни в «Что нового», ни на GitHub ничего лишнего не пишется.
 $publishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 $update = [ordered]@{
     versionCode = $versionCode

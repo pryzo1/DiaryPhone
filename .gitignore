@@ -12,8 +12,3 @@ local.properties
 # IDE
 .idea/
 *.iml
-
-# Ключи и пароли подписи
-keystore.properties
-*.jks
-*.keystore

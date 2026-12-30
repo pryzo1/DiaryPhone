@@ -19,15 +19,13 @@
 
 ## Готовый APK
 
-`C:\Users\absol\wearos\DnevnikPhone.apk` — release-сборка, подписанная личным ключом `CN=DiaryPhone` (без отладочного флага `debuggable`).
+`C:\Users\absol\wearos\DnevnikPhone-debug.apk`
 
 Установка:
 
 ```powershell
-C:\Users\absol\wearos\toolchain\sdk\platform-tools\adb.exe install -r C:\Users\absol\wearos\DnevnikPhone.apk
+C:\Users\absol\wearos\toolchain\sdk\platform-tools\adb.exe install -r C:\Users\absol\wearos\DnevnikPhone-debug.apk
 ```
-
-`DnevnikPhone-debug.apk` (версия 1.15) — старая отладочная сборка, подписанная публичным debug-ключом `CN=Android Debug` с флагом `debuggable`; именно на такие APK ругается Google Play Protect. Начиная с версии 1.16 релизы собираются как release и подписываются своим ключом.
 
 Приложение ставится отдельно от часовой версии (`ru.absol.diaryphone`), они не конфликтуют.
 
@@ -41,7 +39,7 @@ C:\Users\absol\wearos\toolchain\sdk\platform-tools\adb.exe install -r C:\Users\a
 
 Как это устроено: в последнем релизе лежат `update.json` и `DnevnikPhone.apk`. Приложение читает `update.json` (`versionCode`, `versionName`, `apkUrl`, `sha256`, `notes`, `size`), сравнивает `versionCode` с установленным, скачивает APK в кэш, сверяет `sha256` и открывает системный установщик. Android один раз попросит разрешить установку из «Дневника» (Настройки → Установка неизвестных приложений). APK подписан тем же ключом, что и предыдущие версии, поэтому обновление ставится поверх без удаления — аккаунт и настройки сохраняются.
 
-> **Важно:** обновления устанавливаются только поверх APK, подписанного тем же ключом. Release-сборки (с версии 1.16) подписываются личным ключом `C:\Users\absol\wearos\backups\diaryphone-release.jks`; пароли и отпечаток сертификата лежат рядом в `backups\diaryphone-release.properties` и `backups\diaryphone-release-README.txt`. Не теряйте и никому не передавайте этот ключ: без него нельзя выпускать обновления, а подписать им чужой APK — значит сломать обновления у всех. Версии до 1.15 включительно подписаны старым debug-ключом (`C:\Users\absol\.android\debug.keystore`, резервная копия — `backups\debug.keystore`), поэтому один раз перейти с 1.15 на release-версию можно только через удаление старой версии и повторную установку (данные приложения при удалении очищаются, аккаунт придётся добавить заново).
+> **Важно:** обновления устанавливаются только поверх APK, подписанного тем же ключом (`C:\Users\absol\.android\debug.keystore`). Не теряйте этот файл — его резервная копия лежит в `C:\Users\absol\wearos\backups\debug.keystore`.
 
 ## Выпуск обновления
 
@@ -53,7 +51,7 @@ C:\Users\absol\wearos\toolchain\sdk\platform-tools\adb.exe install -r C:\Users\a
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\absol\wearos\dnevnik_for_telephone\scripts\publish_release.ps1 -Notes "Что нового в этой версии"
 ```
 
-Скрипт соберёт release-APK (`assembleRelease`) с личным ключом, проверит, что в нём нет `application-debuggable`, а подпись — `CN=DiaryPhone`, скопирует APK в `C:\Users\absol\wearos\DnevnikPhone.apk`, посчитает `sha256`, создаст GitHub Release `vX.Y` с `DnevnikPhone.apk` и `update.json` и пометит его последним (если релиз с таким тегом уже есть — обновит его файлы). Свойства ключа скрипт ищет в переменной `DIARYPHONE_KEYSTORE_PROPERTIES`, затем в `backups\diaryphone-release.properties`, затем в `keystore.properties` в корне репозитория. Для скрипта нужен авторизованный GitHub CLI (`gh auth login`); на этом компьютере он установлен в `C:\Users\absol\wearos\toolchain\gh\bin\gh.exe` и уже авторизован, Git — в `C:\Users\absol\wearos\toolchain\git\cmd\git.exe`.
+Скрипт соберёт APK, посчитает `sha256`, создаст GitHub Release `vX.Y` с `DnevnikPhone.apk` и `update.json` и пометит его последним (если релиз с таким тегом уже есть — обновит его файлы). Для скрипта нужен авторизованный GitHub CLI (`gh auth login`); на этом компьютере он установлен в `C:\Users\absol\wearos\toolchain\gh\bin\gh.exe` и уже авторизован, Git — в `C:\Users\absol\wearos\toolchain\git\cmd\git.exe`.
 
 ## Как войти
 
@@ -69,12 +67,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\absol\wearos\dnevni
 ```powershell
 $env:JAVA_HOME='C:\Users\absol\wearos\toolchain\jdk17\jdk-17.0.21.1+2'
 $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
-C:\Users\absol\wearos\dnevnik_for_telephone\gradlew.bat -p C:\Users\absol\wearos\dnevnik_for_telephone assembleRelease
+C:\Users\absol\wearos\dnevnik_for_telephone\gradlew.bat -p C:\Users\absol\wearos\dnevnik_for_telephone assembleDebug
 ```
 
-Результат: `dnevnik_for_telephone\app\build\outputs\apk\release\app-release.apk` — подписан release-ключом из `..\backups\diaryphone-release.properties` (или `keystore.properties` в корне репозитория).
-
-Для отладки по-прежнему можно собрать `assembleDebug` (`app\build\outputs\apk\debug\app-debug.apk`), но такие APK подписаны debug-ключом, помечены как `debuggable`, и Play Protect на них ругается — для раздачи и OTA они не годятся.
+Результат: `dnevnik_for_telephone\app\build\outputs\apk\debug\app-debug.apk`.
 
 ## Структура
 

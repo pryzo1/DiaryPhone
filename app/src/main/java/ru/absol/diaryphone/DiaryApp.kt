@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
@@ -110,6 +111,7 @@ fun DiaryApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("eljur_phone", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     // Последние удачные данные: показываем сразу, пока грузим свежие.
     val initialStudentId = prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: ""
@@ -214,6 +216,23 @@ fun DiaryApp() {
     var tabIndex by rememberSaveable { mutableIntStateOf(startTab) }
     var popupMark by remember { mutableStateOf<MarkItem?>(null) }
     var popupVisible by remember { mutableStateOf(false) }
+    // Личные заметки к оценкам: свой набор у каждого аккаунта и ребёнка.
+    val markNotesKey = markNotesPrefsKey(token, currentStudentId)
+    var markNotes by remember(markNotesKey) {
+        mutableStateOf(loadMarkNotes(prefs, token, currentStudentId))
+    }
+
+    fun closePopup() {
+        keyboardController?.hide()
+        popupVisible = false
+    }
+
+    fun updateMarkNote(key: String, text: String) {
+        val updated = if (text.isBlank()) markNotes - key else markNotes + (key to text)
+        if (updated == markNotes) return
+        markNotes = updated
+        saveMarkNotes(prefs, token, currentStudentId, updated)
+    }
 
     val basePalette = remember(appearance) {
         if (appearance == "light") DiaryThemes.Light else DiaryThemes.Dark
@@ -1364,6 +1383,7 @@ fun DiaryApp() {
                                                 finalSubjects = finalSubjects,
                                                 homeworkDays = homeworkDays,
                                                 homework = homework,
+                                                markNotes = markNotes,
                                                 studentPeriods = periods,
                                                 selectedPeriodId = selectedPeriodId,
                                                 currentPeriodId = currentPeriodId,
@@ -1591,7 +1611,7 @@ fun DiaryApp() {
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
-                                ) { popupVisible = false }
+                                ) { closePopup() }
                         )
                     }
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1607,7 +1627,13 @@ fun DiaryApp() {
                             )
                         ) {
                             popupMark?.let { mark ->
-                                GradePopup(mark = mark, onDismiss = { popupVisible = false })
+                                val noteId = markKey(mark)
+                                GradePopup(
+                                    mark = mark,
+                                    note = markNotes[noteId].orEmpty(),
+                                    onNoteChange = { text -> updateMarkNote(noteId, text) },
+                                    onDismiss = { closePopup() }
+                                )
                             }
                         }
                     }
@@ -1618,6 +1644,7 @@ fun DiaryApp() {
                             allMarks = allMarks,
                             homeworkDays = homeworkDays,
                             homework = homework,
+                            markNotes = markNotes,
                             onMarkClick = { mark ->
                                 showSearch = false
                                 popupMark = mark

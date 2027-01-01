@@ -582,30 +582,54 @@ fun GradeBadge(grade: Int?, size: Dp = 40.dp) {
     }
 }
 
-/** Плашка отметки: обычная оценка или буквенный код («н», «ОП»). */
+/**
+ * Плашка отметки: обычная оценка или буквенный код («н», «ОП»).
+ * Если к оценке есть личная заметка, справа вверху показывается скрепочка.
+ */
 @Composable
-fun MarkBadge(mark: MarkItem, size: Dp = 40.dp) {
-    val numeric = mark.numericValue
-    if (numeric != null) {
-        GradeBadge(numeric, size)
-        return
-    }
+fun MarkBadge(mark: MarkItem, size: Dp = 40.dp, hasNote: Boolean = false) {
     val colors = DiaryColors.current
-    val label = mark.value.trim().ifBlank { "—" }
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Color(0xFF8A8F98).copy(alpha = 0.40f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            color = colors.text,
-            fontSize = (size.value * if (label.length > 1) 0.34f else 0.46f).ssp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
+    val numeric = mark.numericValue
+    Box(Modifier.size(size)) {
+        if (numeric != null) {
+            GradeBadge(numeric, size)
+        } else {
+            val label = mark.value.trim().ifBlank { "—" }
+            Box(
+                Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(Color(0xFF8A8F98).copy(alpha = 0.40f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = colors.text,
+                    fontSize = (size.value * if (label.length > 1) 0.34f else 0.46f).ssp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+        if (hasNote) {
+            val clipSize = (size.value * 0.46f).coerceIn(13f, 20f).dp
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(clipSize)
+                    .clip(CircleShape)
+                    .background(colors.surface.copy(alpha = 0.96f))
+                    .border(1.dp, colors.accent.copy(alpha = 0.45f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_attach),
+                    contentDescription = "Есть заметка",
+                    tint = colors.accentLight,
+                    modifier = Modifier.size(clipSize * 0.68f)
+                )
+            }
+        }
     }
 }
 

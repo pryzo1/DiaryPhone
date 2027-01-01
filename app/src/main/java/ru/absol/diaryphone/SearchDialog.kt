@@ -62,6 +62,7 @@ fun SearchDialog(
     allMarks: List<MarkItem>,
     homeworkDays: List<HomeworkDay>,
     homework: List<HomeworkItem>,
+    markNotes: Map<String, String> = emptyMap(),
     onMarkClick: (MarkItem) -> Unit,
     onHomeworkClick: (String) -> Unit,
     onDismiss: () -> Unit
@@ -272,7 +273,11 @@ fun SearchDialog(
                                 )
                             }
                             items(markResults, key = { "mark_" + markSearchId(it) }) { mark ->
-                                SearchMarkRow(mark, onClick = { onMarkClick(mark) })
+                                SearchMarkRow(
+                                    mark = mark,
+                                    hasNote = !markNotes[markKey(mark)].isNullOrBlank(),
+                                    onClick = { onMarkClick(mark) }
+                                )
                             }
                         }
                         if (showHomework) {
@@ -347,7 +352,7 @@ private fun SearchScopeChip(label: String, selected: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun SearchMarkRow(mark: MarkItem, onClick: () -> Unit) {
+private fun SearchMarkRow(mark: MarkItem, hasNote: Boolean, onClick: () -> Unit) {
     val colors = DiaryColors.current
     GlassCard(
         shape = diaryShape(18),
@@ -355,7 +360,7 @@ private fun SearchMarkRow(mark: MarkItem, onClick: () -> Unit) {
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MarkBadge(mark, size = 36.dp)
+            MarkBadge(mark, size = 36.dp, hasNote = hasNote)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(

@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,7 +69,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,6 +95,7 @@ fun GradesScreen(
     finalSubjects: List<FinalSubject> = emptyList(),
     homeworkDays: List<HomeworkDay> = DemoData.homeworkDays,
     homework: List<HomeworkItem> = DemoData.homework,
+    markNotes: Map<String, String> = emptyMap(),
     studentPeriods: List<ElJurApi.StudentPeriod> = emptyList(),
     selectedPeriodId: String = "",
     currentPeriodId: String = "",
@@ -138,6 +144,8 @@ fun GradesScreen(
         doneKeys = if (key in doneKeys) doneKeys - key else doneKeys + key
         prefs.edit().putStringSet(donePrefsKey, doneKeys).apply()
     }
+
+    fun hasNote(mark: MarkItem): Boolean = !markNotes[markKey(mark)].isNullOrBlank()
 
     val latest = remember(updates, allMarks) {
         if (updates.isNotEmpty()) updates else allMarks
@@ -317,9 +325,13 @@ fun GradesScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     groups.forEach { group ->
-                        RecentMarkCard(group, onClick = {
-                            group.marks.firstOrNull()?.let { onMarkClick(it) }
-                        })
+                        RecentMarkCard(
+                            group = group,
+                            hasNote = group.marks.firstOrNull()?.let(::hasNote) == true,
+                            onClick = {
+                                group.marks.firstOrNull()?.let { onMarkClick(it) }
+                            }
+                        )
                     }
                 }
             }
@@ -376,6 +388,7 @@ fun GradesScreen(
                         onMarkClick = onMarkClick,
                         onTargetClick = { calculatorSubject = it },
                         homeworkCount = hwEntries.size,
+                        hasNote = ::hasNote,
                         onHomeworkClick = if (hwEntries.isNotEmpty()) {
                             { homeworkSubject = subject.subject }
                         } else {
@@ -416,7 +429,7 @@ fun GradesScreen(
         if (allMarks.isNotEmpty()) {
             item { SectionHeader("Все оценки", trailing = "${allMarks.size}") }
             items(allMarks) { mark ->
-                MarkRow(mark, onClick = { onMarkClick(mark) })
+                MarkRow(mark, hasNote = hasNote(mark), onClick = { onMarkClick(mark) })
             }
         }
     }
@@ -550,9 +563,13 @@ fun GradesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 groups.forEach { group ->
-                                    RecentMarkCard(group, onClick = {
-                                        group.marks.firstOrNull()?.let { onMarkClick(it) }
-                                    })
+                                    RecentMarkCard(
+                                        group = group,
+                                        hasNote = group.marks.firstOrNull()?.let(::hasNote) == true,
+                                        onClick = {
+                                            group.marks.firstOrNull()?.let { onMarkClick(it) }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -567,6 +584,7 @@ fun GradesScreen(
                             subject = subject,
                             homeworkCount = hwEntries.size,
                             onMarkClick = onMarkClick,
+                            hasNote = ::hasNote,
                             onTargetClick = { calculatorSubject = subject },
                             onHomeworkClick = if (hwEntries.isNotEmpty()) {
                                 { homeworkSubject = subject.subject }
@@ -591,7 +609,7 @@ fun GradesScreen(
                         }
                     } else {
                         itemsIndexed(activeSubjectMarks) { _, mark ->
-                            MarkRow(mark, onClick = { onMarkClick(mark) })
+                            MarkRow(mark, hasNote = hasNote(mark), onClick = { onMarkClick(mark) })
                         }
                     }
                 } else {
@@ -632,7 +650,7 @@ fun GradesScreen(
                 if (allMarks.isNotEmpty()) {
                     item { SectionHeader("Все оценки", trailing = "${allMarks.size}") }
                     items(allMarks) { mark ->
-                        MarkRow(mark, onClick = { onMarkClick(mark) })
+                        MarkRow(mark, hasNote = hasNote(mark), onClick = { onMarkClick(mark) })
                     }
                 }
             }
@@ -966,7 +984,12 @@ private fun SubjectHomeworkDialog(
 }
 
 @Composable
-fun GradePopup(mark: MarkItem, onDismiss: () -> Unit) {
+fun GradePopup(
+    mark: MarkItem,
+    note: String = "",
+    onNoteChange: (String) -> Unit = {},
+    onDismiss: () -> Unit
+) {
     val colors = DiaryColors.current
     val shape = diaryShape(28)
     val reason = mark.title.takeIf { it.isNotBlank() && it != "Оценка" }
@@ -978,6 +1001,14 @@ fun GradePopup(mark: MarkItem, onDismiss: () -> Unit) {
             mark.date
         }
     }
+    val markId = remember(mark) { markKey(mark) }
+    var noteText by remember(markId) { mutableStateOf(note) }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    fun close() {
+        keyboard?.hide()
+        onDismiss()
+    }
 
     Column(
         Modifier
@@ -986,14 +1017,11 @@ fun GradePopup(mark: MarkItem, onDismiss: () -> Unit) {
             .clip(shape)
             .background(colors.surface.copy(alpha = 0.96f))
             .glassSurface(shape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onDismiss() }
+            .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MarkBadge(mark, size = 52.dp)
+            MarkBadge(mark, size = 52.dp, hasNote = noteText.isNotBlank())
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1076,15 +1104,60 @@ fun GradePopup(mark: MarkItem, onDismiss: () -> Unit) {
             )
         }
 
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "ЗАМЕТКА",
+            color = colors.textMuted,
+            fontSize = 10.ssp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        Spacer(Modifier.height(5.dp))
+        OutlinedTextField(
+            value = noteText,
+            onValueChange = { value ->
+                noteText = value
+                onNoteChange(value)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                Text(
+                    "Например: пересдать до пятницы",
+                    color = colors.textMuted,
+                    fontSize = 12.ssp
+                )
+            },
+            textStyle = TextStyle(color = colors.text, fontSize = 13.ssp),
+            minLines = 2,
+            maxLines = 5,
+            shape = diaryShape(14),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.text,
+                unfocusedTextColor = colors.text,
+                cursorColor = colors.accentLight,
+                focusedBorderColor = colors.accentLight,
+                unfocusedBorderColor = colors.strokeSoft,
+                focusedContainerColor = colors.accent.copy(alpha = 0.08f),
+                unfocusedContainerColor = colors.accent.copy(alpha = 0.05f)
+            )
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Заметка видна только вам и сохраняется на этом устройстве",
+            color = colors.textMuted,
+            fontSize = 9.ssp
+        )
+
         Spacer(Modifier.height(16.dp))
         Box(
             Modifier
                 .clip(diaryShape(14))
                 .background(colors.accent)
+                .clickable { close() }
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
             Text(
-                "Закрыть",
+                "Готово",
                 color = colors.onAccent,
                 fontSize = 13.ssp,
                 fontWeight = FontWeight.Bold
@@ -1272,7 +1345,7 @@ private fun FinalSubjectCard(subject: FinalSubject) {
 }
 
 @Composable
-private fun RecentMarkCard(group: MarkGroup, onClick: () -> Unit) {
+private fun RecentMarkCard(group: MarkGroup, hasNote: Boolean, onClick: () -> Unit) {
     val colors = DiaryColors.current
     val mark = group.marks.firstOrNull() ?: return
     GlassCard(
@@ -1291,7 +1364,7 @@ private fun RecentMarkCard(group: MarkGroup, onClick: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MarkBadge(mark, size = 42.dp)
+            MarkBadge(mark, size = 42.dp, hasNote = hasNote)
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
@@ -1330,6 +1403,7 @@ private fun SubjectCard(
     onMarkClick: (MarkItem) -> Unit,
     onTargetClick: (SubjectGrade) -> Unit = {},
     homeworkCount: Int = 0,
+    hasNote: (MarkItem) -> Boolean = { false },
     onHomeworkClick: (() -> Unit)? = null
 ) {
     val colors = DiaryColors.current
@@ -1406,24 +1480,18 @@ private fun SubjectCard(
                 if (subject.marks.isNotEmpty()) {
                     // Каждая плашка соответствует своей оценке или отметке — дата и комментарий точные.
                     subject.marks.forEach { mark ->
-                        Box(
-                            Modifier
-                                .clip(CircleShape)
-                                .clickable { onMarkClick(mark) }
-                        ) {
-                            MarkBadge(mark, size = 30.dp)
+                        Box(Modifier.clickable { onMarkClick(mark) }) {
+                            MarkBadge(mark, size = 30.dp, hasNote = hasNote(mark))
                         }
                     }
                 } else {
                     subject.grades.forEach { grade ->
                         Box(
-                            Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    onMarkClick(
-                                        MarkItem(subject.subject, grade.toString(), "", 0L, "Оценка")
-                                    )
-                                }
+                            Modifier.clickable {
+                                onMarkClick(
+                                    MarkItem(subject.subject, grade.toString(), "", 0L, "Оценка")
+                                )
+                            }
                         ) {
                             GradeBadge(grade, size = 30.dp)
                         }
@@ -1554,6 +1622,7 @@ private fun WideSubjectDetail(
     subject: SubjectGrade,
     homeworkCount: Int,
     onMarkClick: (MarkItem) -> Unit,
+    hasNote: (MarkItem) -> Boolean,
     onTargetClick: () -> Unit,
     onHomeworkClick: (() -> Unit)?
 ) {
@@ -1630,12 +1699,8 @@ private fun WideSubjectDetail(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 subject.marks.forEach { mark ->
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .clickable { onMarkClick(mark) }
-                    ) {
-                        MarkBadge(mark, size = 30.dp)
+                    Box(Modifier.clickable { onMarkClick(mark) }) {
+                        MarkBadge(mark, size = 30.dp, hasNote = hasNote(mark))
                     }
                 }
             }
@@ -1666,7 +1731,7 @@ private fun WideSubjectDetail(
 }
 
 @Composable
-private fun MarkRow(mark: MarkItem, onClick: () -> Unit) {
+private fun MarkRow(mark: MarkItem, hasNote: Boolean, onClick: () -> Unit) {
     val colors = DiaryColors.current
     GlassCard(
         shape = diaryShape(20),
@@ -1674,7 +1739,7 @@ private fun MarkRow(mark: MarkItem, onClick: () -> Unit) {
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MarkBadge(mark, size = 38.dp)
+            MarkBadge(mark, size = 38.dp, hasNote = hasNote)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(

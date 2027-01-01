@@ -109,14 +109,18 @@ fun DiaryApp() {
     val scope = rememberCoroutineScope()
 
     // Последние удачные данные: показываем сразу, пока грузим свежие.
+    val initialStudentId = prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: ""
     val cached = remember {
         val savedToken = prefs.getString("token", null)
-        if (savedToken.isNullOrBlank()) null else DiaryCache.load(prefs, savedToken)
+        if (savedToken.isNullOrBlank()) null
+        else DiaryCache.load(prefs, accountKey(savedToken, initialStudentId))
     }
 
     ElJurApi.configure(prefs.getString("vendor", null))
 
     var token by remember { mutableStateOf(prefs.getString("token", null)) }
+    // id выбранного ребёнка (у родительского аккаунта один токен на нескольких детей).
+    var currentStudentId by remember { mutableStateOf(initialStudentId) }
     var accountLogin by remember { mutableStateOf(prefs.getString("esia_login", null)) }
     var studentName by remember {
         mutableStateOf(prefs.getString(AccountStore.KEY_STUDENT_TITLE, "") ?: "")
@@ -238,8 +242,46 @@ fun DiaryApp() {
     }
 
     suspend fun fetchData(authToken: String) {
+        var expectedStudent = prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: ""
+        // Старые сохранённые аккаунты не знали id ребёнка: при первом входе
+        // получаем список детей и раскладываем родительский аккаунт на всех.
+        if (expectedStudent.isBlank()) {
+            val discovered = withContext(Dispatchers.IO) {
+                runCatching { ElJurApi.students(authToken) }.getOrNull().orEmpty()
+            }
+            if (discovered.isNotEmpty()) {
+                val vendor = prefs.getString("vendor", "edu")?.ifBlank { "edu" } ?: "edu"
+                val login = prefs.getString("esia_login", "") ?: ""
+                val title = prefs.getString(AccountStore.KEY_ACCOUNT_TITLE, "") ?: ""
+                val fresh = discovered.map { student ->
+                    SavedAccount(
+                        token = authToken,
+                        vendor = vendor,
+                        login = login,
+                        title = title.ifBlank { login },
+                        studentName = student.title,
+                        studentId = student.id
+                    )
+                }
+                savedAccounts = AccountStore.upsertAll(prefs, savedAccounts, fresh)
+                val first = fresh.first()
+                expectedStudent = first.studentId
+                prefs.edit()
+                    .putString(AccountStore.KEY_STUDENT_ID, first.studentId)
+                    .apply {
+                        if (first.studentName.isNotBlank()) {
+                            putString(AccountStore.KEY_STUDENT_TITLE, first.studentName)
+                        }
+                    }
+                    .apply()
+                if (currentStudentId.isBlank()) {
+                    currentStudentId = first.studentId
+                    if (first.studentName.isNotBlank()) studentName = first.studentName
+                }
+            }
+        }
         val loaded = withContext(Dispatchers.IO) {
-            val period = ElJurApi.currentPeriod(authToken)
+            val period = ElJurApi.currentPeriod(authToken, expectedStudent)
             // Все запросы к дневнику идут параллельно: вместо четырёх
             // последовательных обращений к серверу ждём одно самое долгое.
             coroutineScope {
@@ -289,11 +331,13 @@ fun DiaryApp() {
                 )
             }
         }
-        // Пока шла загрузка, пользователь мог переключить аккаунт — старые данные не применяем.
-        if (prefs.getString("token", null) != authToken) return
+        // Пока шла загрузка, пользователь мог переключить аккаунт или ребёнка — старые данные не применяем.
+        if (prefs.getString("token", null) != authToken ||
+            (prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: "") != expectedStudent
+        ) return
         DiaryCache.save(
             prefs,
-            authToken,
+            accountKey(authToken, expectedStudent),
             DiaryCache.Snapshot(
                 lessons = loaded.lessons,
                 subjects = loaded.subjects,
@@ -315,10 +359,12 @@ fun DiaryApp() {
         finalSubjects = loaded.finalSubjects
         isReal = true
         val resolvedName = loaded.studentTitle.trim()
-        if (resolvedName.isNotBlank()) {
+        if (resolvedName.isNotBlank() && currentStudentId == expectedStudent) {
             studentName = resolvedName
             prefs.edit().putString(AccountStore.KEY_STUDENT_TITLE, resolvedName).apply()
-            savedAccounts = AccountStore.setStudentName(prefs, savedAccounts, authToken, resolvedName)
+            savedAccounts = AccountStore.setStudentName(
+                prefs, savedAccounts, authToken, expectedStudent, resolvedName
+            )
         }
     }
 
@@ -337,10 +383,15 @@ fun DiaryApp() {
         }
     }
 
-    fun activateAccount(credentials: AuthBus.Credentials, title: String) {
+    fun activateAccount(
+        credentials: AuthBus.Credentials,
+        title: String,
+        studentId: String = "",
+        studentNameOverride: String = ""
+    ) {
         ElJurApi.configure(credentials.vendor)
         val knownStudent = savedAccounts
-            .firstOrNull { it.token == credentials.token }
+            .firstOrNull { it.token == credentials.token && it.studentId == studentId }
             ?.studentName
             .orEmpty()
         val saved = SavedAccount(
@@ -348,7 +399,8 @@ fun DiaryApp() {
             vendor = credentials.vendor.ifBlank { "edu" },
             login = credentials.login,
             title = title.ifBlank { credentials.login },
-            studentName = knownStudent
+            studentName = studentNameOverride.ifBlank { knownStudent },
+            studentId = studentId
         )
         savedAccounts = AccountStore.upsert(prefs, savedAccounts, saved)
         prefs.edit()
@@ -357,9 +409,11 @@ fun DiaryApp() {
             .putString("esia_login", saved.login)
             .putString(AccountStore.KEY_ACCOUNT_TITLE, saved.title)
             .putString(AccountStore.KEY_STUDENT_TITLE, saved.studentName)
+            .putString(AccountStore.KEY_STUDENT_ID, saved.studentId)
             .apply()
         accountLogin = saved.login
         studentName = saved.studentName
+        currentStudentId = saved.studentId
         showAccountSwitcher = false
         accounts = emptyList()
         addingAccount = false
@@ -391,8 +445,61 @@ fun DiaryApp() {
         }
     }
 
-    fun saveCredentials(credentials: AuthBus.Credentials, title: String = "") {
-        activateAccount(credentials, title)
+    /**
+     * Подключает аккаунт: узнаёт у ЭлЖура всех учеников (у родителя их может быть
+     * несколько), сохраняет каждого как отдельный аккаунт и открывает первого.
+     */
+    suspend fun connectAccount(credentials: AuthBus.Credentials, title: String = "") {
+        ElJurApi.configure(credentials.vendor)
+        val students = try {
+            withContext(Dispatchers.IO) { ElJurApi.students(credentials.token) }
+        } catch (e: Exception) {
+            // Список учеников получить не удалось — подключаем как раньше, одним аккаунтом.
+            emptyList()
+        }
+        val schoolTitle = title.ifBlank { credentials.login }
+        val vendor = credentials.vendor.ifBlank { "edu" }
+        val fresh = if (students.isEmpty()) {
+            listOf(
+                SavedAccount(
+                    token = credentials.token,
+                    vendor = vendor,
+                    login = credentials.login,
+                    title = schoolTitle
+                )
+            )
+        } else {
+            students.map { student ->
+                SavedAccount(
+                    token = credentials.token,
+                    vendor = vendor,
+                    login = credentials.login,
+                    title = schoolTitle,
+                    studentName = student.title,
+                    studentId = student.id
+                )
+            }
+        }
+        savedAccounts = AccountStore.upsertAll(prefs, savedAccounts, fresh)
+        val first = fresh.first()
+        activateAccount(credentials, title, first.studentId, first.studentName)
+    }
+
+    /** Подключение из интерфейса (выбор школы, ручная ссылка): с индикатором и ошибкой. */
+    fun addAccount(credentials: AuthBus.Credentials, title: String = "") {
+        if (authLoading) return
+        scope.launch {
+            authLoading = true
+            authError = null
+            try {
+                connectAccount(credentials, title)
+            } catch (e: Exception) {
+                authError = e.message?.ifBlank { null } ?: "Не удалось подключить аккаунт"
+            } finally {
+                ElJurApi.configure(prefs.getString("vendor", null))
+                authLoading = false
+            }
+        }
     }
 
     fun switchAccount(account: SavedAccount) {
@@ -402,7 +509,9 @@ fun DiaryApp() {
                 vendor = account.vendor,
                 login = account.login
             ),
-            account.title
+            account.title,
+            account.studentId,
+            account.studentName
         )
     }
 
@@ -428,7 +537,7 @@ fun DiaryApp() {
             authError = null
             try {
                 if (!redirect.token.isNullOrBlank()) {
-                    saveCredentials(
+                    connectAccount(
                         AuthBus.Credentials(
                             token = redirect.token,
                             vendor = redirect.vendor?.ifBlank { "edu" } ?: "edu",
@@ -438,7 +547,7 @@ fun DiaryApp() {
                 } else if (!redirect.vToken.isNullOrBlank()) {
                     val list = withContext(Dispatchers.IO) { ElJurApi.resolveVToken(redirect.vToken) }
                     if (list.size == 1) {
-                        saveCredentials(list.first().credentials, list.first().title)
+                        connectAccount(list.first().credentials, list.first().title)
                     } else {
                         accounts = list
                     }
@@ -448,6 +557,7 @@ fun DiaryApp() {
             } catch (e: Exception) {
                 authError = e.message?.ifBlank { null } ?: "Не удалось подключить аккаунт"
             } finally {
+                ElJurApi.configure(prefs.getString("vendor", null))
                 authLoading = false
             }
         }
@@ -564,7 +674,7 @@ fun DiaryApp() {
         }
         val current = token
         if (!current.isNullOrBlank()) {
-            savedAccounts = AccountStore.remove(prefs, savedAccounts, current)
+            savedAccounts = AccountStore.remove(prefs, savedAccounts, current, currentStudentId)
         }
         prefs.edit()
             .remove("token")
@@ -572,6 +682,7 @@ fun DiaryApp() {
             .remove("esia_login")
             .remove(AccountStore.KEY_ACCOUNT_TITLE)
             .remove(AccountStore.KEY_STUDENT_TITLE)
+            .remove(AccountStore.KEY_STUDENT_ID)
             .remove(DiaryNotifications.KEY_ENABLED)
             .apply()
         DiaryCache.clear(prefs)
@@ -584,6 +695,7 @@ fun DiaryApp() {
         token = null
         accountLogin = null
         studentName = ""
+        currentStudentId = ""
         showAccountSwitcher = false
         isReal = false
         lessons = emptyList()
@@ -983,7 +1095,7 @@ fun DiaryApp() {
                             accounts = accounts,
                             onOpenBrowser = { openBrowser() },
                             onSelectAccount = { account ->
-                                saveCredentials(account.credentials, account.title)
+                                addAccount(account.credentials, account.title)
                             },
                             onSubmitLink = { text ->
                                 val parsed = AuthBus.parseLink(text)
@@ -1027,7 +1139,9 @@ fun DiaryApp() {
                             if (tabIndex !in visitedTabs) visitedTabs = visitedTabs + tabIndex
                         }
                         val headerAccountLabel = studentName.ifBlank {
-                            savedAccounts.firstOrNull { it.token == token }?.displayTitle
+                            savedAccounts
+                                .firstOrNull { it.token == token && it.studentId == currentStudentId }
+                                ?.displayTitle
                                 ?: accountLogin?.takeIf { it.isNotBlank() }
                                 ?: "Аккаунт"
                         }
@@ -1271,14 +1385,16 @@ fun DiaryApp() {
                                                 accountLogin = accountLogin,
                                                 savedAccounts = savedAccounts,
                                                 currentToken = token,
+                                                currentStudentId = currentStudentId,
                                                 onSwitchAccount = { account -> switchAccount(account) },
                                                 onAddAccount = { startAddAccount() },
                                                 onRemoveAccount = { account ->
-                                                    if (account.token != token) {
+                                                    if (account.token != token || account.studentId != currentStudentId) {
                                                         savedAccounts = AccountStore.remove(
                                                             prefs,
                                                             savedAccounts,
-                                                            account.token
+                                                            account.token,
+                                                            account.studentId
                                                         )
                                                     }
                                                 },
@@ -1389,9 +1505,12 @@ fun DiaryApp() {
                         AccountSwitcherDialog(
                             accounts = savedAccounts,
                             currentToken = token,
+                            currentStudentId = currentStudentId,
                             onSelect = { account ->
                                 showAccountSwitcher = false
-                                if (account.token != token) switchAccount(account)
+                                if (account.token != token || account.studentId != currentStudentId) {
+                                    switchAccount(account)
+                                }
                             },
                             onAdd = {
                                 showAccountSwitcher = false

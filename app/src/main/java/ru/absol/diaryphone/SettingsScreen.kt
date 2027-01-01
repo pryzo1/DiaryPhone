@@ -106,6 +106,7 @@ fun SettingsScreen(
     accountLogin: String?,
     savedAccounts: List<SavedAccount>,
     currentToken: String?,
+    currentStudentId: String = "",
     onSwitchAccount: (SavedAccount) -> Unit,
     onAddAccount: () -> Unit,
     onRemoveAccount: (SavedAccount) -> Unit,
@@ -629,7 +630,7 @@ fun SettingsScreen(
                 if (savedAccounts.isNotEmpty()) {
                     if (savedAccounts.size > 1) Spacer(Modifier.height(10.dp))
                     savedAccounts.forEach { account ->
-                        val active = account.token == currentToken ||
+                        val active = (account.token == currentToken && account.studentId == currentStudentId) ||
                             (currentToken.isNullOrBlank() && account.login == accountLogin)
                         Row(
                             Modifier

@@ -116,6 +116,28 @@ object ElJurApi {
         return result
     }
 
+    /**
+     * Достаёт из ответа (map «id ученика → данные» или массив учеников) объект
+     * нужного ученика. Если id не передан или не найден — первый доступный.
+     */
+    private fun pickStudent(value: Any?, student: String): JSONObject? {
+        if (value == null) return null
+        return when (value) {
+            is JSONObject -> {
+                if (student.isNotBlank()) value.optJSONObject(student)?.let { return it }
+                objects(value).firstOrNull { student.isNotBlank() && it.optString("name") == student }
+                    ?: objects(value).firstOrNull()
+            }
+            is JSONArray -> {
+                if (student.isNotBlank()) {
+                    objects(value).firstOrNull { it.optString("name") == student }?.let { return it }
+                }
+                firstObject(value)
+            }
+            else -> null
+        }
+    }
+
     private fun parseDate(value: String?): Long? = try {
         if (value.isNullOrBlank()) null
         else {
@@ -161,6 +183,9 @@ object ElJurApi {
     }
 
     data class VendorAccount(val title: String, val credentials: AuthBus.Credentials)
+
+    /** Ученик, доступный аккаунту: у родителя в одном аккаунте их может быть несколько. */
+    data class StudentInfo(val id: String, val title: String = "")
 
     /**
      * Редирект после ЕСИА даёт v_token. Обмениваем его на список аккаунтов/школ:
@@ -210,18 +235,51 @@ object ElJurApi {
         return token
     }
 
-    /** Возвращает пару: id ученика и название текущего периода. */
-    fun currentPeriod(token: String): Pair<String, String> {
+    /**
+     * Все ученики аккаунта вместе с их периодами (getperiods).
+     * Родительский аккаунт ЭлЖур возвращает сразу нескольких детей.
+     */
+    private fun studentEntries(token: String): List<Pair<StudentInfo, JSONArray>> {
+        // Как в официальном приложении: без параметра student сервер отдаёт всех учеников аккаунта.
         val result = request(
             "GET", "getperiods",
-            mapOf("student" to "", "weeks" to "false", "show_disabled" to "false"),
+            mapOf("weeks" to "false", "show_disabled" to "false"),
             token
         )
-        val student = firstObject(result.opt("students"))
-            ?: throw ApiException("В аккаунте не найден ученик")
-        val studentId = student.optString("name")
+        val entries = mutableListOf<Pair<StudentInfo, JSONArray>>()
+        fun add(rawId: String, obj: JSONObject) {
+            val id = rawId.trim().ifBlank { obj.optString("name").trim() }
+            if (id.isBlank()) return
+            val periods = obj.optJSONArray("periods") ?: JSONArray()
+            entries.add(StudentInfo(id, obj.optString("title").trim()) to periods)
+        }
+        when (val raw = result.opt("students")) {
+            is JSONArray -> for (i in 0 until raw.length()) {
+                val obj = raw.optJSONObject(i) ?: continue
+                add(obj.optString("name"), obj)
+            }
+            is JSONObject -> raw.keys().forEach { key ->
+                val obj = raw.optJSONObject(key) ?: return@forEach
+                add(key, obj)
+            }
+        }
+        return entries
+    }
 
-        val periods = student.optJSONArray("periods") ?: JSONArray()
+    /** Список учеников аккаунта: у родителя — все дети, у ученика — он сам. */
+    fun students(token: String): List<StudentInfo> {
+        val list = studentEntries(token).map { it.first }
+        if (list.isEmpty()) throw ApiException("В аккаунте не найден ученик")
+        return list
+    }
+
+    /** Возвращает пару: id ученика и название текущего периода. */
+    fun currentPeriod(token: String, preferredStudent: String = ""): Pair<String, String> {
+        val entries = studentEntries(token)
+        val chosen = entries.firstOrNull { it.first.id == preferredStudent } ?: entries.firstOrNull()
+            ?: throw ApiException("В аккаунте не найден ученик")
+        val studentId = chosen.first.id
+        val periods = chosen.second
         val now = System.currentTimeMillis()
         var fallback = ""
         for (i in 0 until periods.length()) {
@@ -247,8 +305,7 @@ object ElJurApi {
             mapOf("student" to student, "days" to days, "rings" to "true"),
             token
         )
-        val students = firstObject(result.opt("students")) ?: return empty
-        val studentDays = students.optJSONObject(student) ?: firstObject(students) ?: return empty
+        val studentDays = pickStudent(result.opt("students"), student) ?: return empty
         val daysObject = firstObject(studentDays.opt("days")) ?: studentDays
 
         val todayKey = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
@@ -327,11 +384,7 @@ object ElJurApi {
             mapOf("student" to student, "days" to days, "class" to "", "rings" to "true"),
             token
         )
-        val studentObject = when (val students = result.opt("students")) {
-            is JSONObject -> students.optJSONObject(student) ?: objects(students).firstOrNull()
-            is JSONArray -> firstObject(students)
-            else -> null
-        } ?: return emptyList()
+        val studentObject = pickStudent(result.opt("students"), student) ?: return emptyList()
         val daysObject = studentObject.optJSONObject("days") ?: return emptyList()
 
         val weekFormat = SimpleDateFormat("yyyyMMdd", Locale.ROOT)
@@ -463,8 +516,8 @@ object ElJurApi {
             mapOf("student" to student, "days" to days),
             token
         )
-        // students — объект вида {"<id>": {...}}, берём первый вложенный объект.
-        val studentObject = objects(result.opt("students")).firstOrNull() ?: return empty
+        // students — объект вида {"<id>": {...}}, берём нужного ученика (или первого).
+        val studentObject = pickStudent(result.opt("students"), student) ?: return empty
         val lessons = studentObject.optJSONArray("lessons") ?: JSONArray()
 
         val subjects = mutableListOf<SubjectGrade>()
@@ -538,8 +591,7 @@ object ElJurApi {
             mapOf("student" to student, "limit" to limit.toString(), "page" to "1"),
             token
         )
-        val students = firstObject(result.opt("students")) ?: return emptyList()
-        val studentObject = students.optJSONObject(student) ?: firstObject(students) ?: return emptyList()
+        val studentObject = pickStudent(result.opt("students"), student) ?: return emptyList()
         val updates = studentObject.optJSONObject("updates") ?: return emptyList()
 
         val items = mutableListOf<MarkItem>()
@@ -607,11 +659,7 @@ object ElJurApi {
             mapOf("student" to student),
             token
         )
-        val students = result.opt("students")
-        val studentObject = when (students) {
-            is JSONObject -> students.optJSONObject(student) ?: firstObject(students)
-            else -> firstObject(students)
-        } ?: return emptyList()
+        val studentObject = pickStudent(result.opt("students"), student) ?: return emptyList()
         return objects(studentObject.opt("items")).mapNotNull { item ->
             val name = cleanField(item.optString("name"))
             if (name.isBlank()) return@mapNotNull null

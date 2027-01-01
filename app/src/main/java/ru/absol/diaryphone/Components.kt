@@ -1123,6 +1123,7 @@ fun WideNavRail(
 fun AccountSwitcherDialog(
     accounts: List<SavedAccount>,
     currentToken: String?,
+    currentStudentId: String = "",
     onSelect: (SavedAccount) -> Unit,
     onAdd: () -> Unit,
     onDismiss: () -> Unit
@@ -1174,7 +1175,7 @@ fun AccountSwitcherDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     accounts.forEach { account ->
-                        val active = account.token == currentToken
+                        val active = account.token == currentToken && account.studentId == currentStudentId
                         Row(
                             Modifier
                                 .fillMaxWidth()

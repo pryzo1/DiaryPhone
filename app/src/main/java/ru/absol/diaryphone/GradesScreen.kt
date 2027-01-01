@@ -106,12 +106,19 @@ fun GradesScreen(
     var exporting by remember { mutableStateOf(false) }
     var homeworkSubject by remember { mutableStateOf<String?>(null) }
     var selectedSubjectName by rememberSaveable { mutableStateOf<String?>(null) }
-    val donePrefsKey = remember(prefs) { homeworkDonePrefsKey(prefs.getString("token", null)) }
-    var doneKeys by remember {
+    val accountToken = prefs.getString("token", null)
+    val accountStudentId = prefs.getString(AccountStore.KEY_STUDENT_ID, null)
+    val donePrefsKey = remember(accountToken, accountStudentId) {
+        homeworkDonePrefsKey(accountToken, accountStudentId)
+    }
+    var doneKeys by remember(donePrefsKey) {
         mutableStateOf(
             prefs.getStringSet(donePrefsKey, null)?.toSet()
-                ?: prefs.getStringSet("hw_done", emptySet())?.toSet()
-                ?: emptySet()
+                ?: if (accountStudentId.isNullOrBlank()) {
+                    prefs.getStringSet("hw_done", emptySet())?.toSet() ?: emptySet()
+                } else {
+                    emptySet()
+                }
         )
     }
     val subjectHomework = remember(subjects, homeworkDays, homework) {
@@ -639,9 +646,16 @@ data class SubjectHomeworkEntry(val dayKey: String, val item: HomeworkItem)
 fun homeworkDoneKey(dayKey: String, item: HomeworkItem): String =
     "$dayKey|${item.subject}|${item.task}"
 
-/** Ключ prefs для отметок «выполнено»: у каждого аккаунта свой набор. */
-fun homeworkDonePrefsKey(token: String?): String =
-    if (token.isNullOrBlank()) "hw_done" else "hw_done_" + token.takeLast(12)
+/**
+ * Ключ prefs для отметок «выполнено»: у каждого аккаунта и ребёнка свой набор.
+ * У родительского аккаунта токен общий, поэтому добавляем id ученика.
+ */
+fun homeworkDonePrefsKey(token: String?, studentId: String?): String =
+    if (token.isNullOrBlank()) {
+        "hw_done"
+    } else {
+        "hw_done_" + token.takeLast(12) + if (studentId.isNullOrBlank()) "" else "_" + studentId.takeLast(16)
+    }
 
 private fun collectSubjectHomework(
     subjectName: String,

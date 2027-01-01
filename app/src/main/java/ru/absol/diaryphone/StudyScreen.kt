@@ -98,12 +98,19 @@ fun StudyScreen(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("eljur_phone", Context.MODE_PRIVATE) }
     // Отметки «выполнено» храним отдельно для каждого аккаунта.
-    val donePrefsKey = remember(prefs) { homeworkDonePrefsKey(prefs.getString("token", null)) }
-    var doneKeys by remember {
+    val accountToken = prefs.getString("token", null)
+    val accountStudentId = prefs.getString(AccountStore.KEY_STUDENT_ID, null)
+    val donePrefsKey = remember(accountToken, accountStudentId) {
+        homeworkDonePrefsKey(accountToken, accountStudentId)
+    }
+    var doneKeys by remember(donePrefsKey) {
         mutableStateOf(
             prefs.getStringSet(donePrefsKey, null)?.toSet()
-                ?: prefs.getStringSet("hw_done", emptySet())?.toSet()
-                ?: emptySet()
+                ?: if (accountStudentId.isNullOrBlank()) {
+                    prefs.getStringSet("hw_done", emptySet())?.toSet() ?: emptySet()
+                } else {
+                    emptySet()
+                }
         )
     }
 

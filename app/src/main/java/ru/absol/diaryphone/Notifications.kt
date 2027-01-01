@@ -270,6 +270,7 @@ object DiaryNotifications {
         if (!prefs.getBoolean(KEY_ENABLED, false)) return false
         val token = prefs.getString("token", null)
         if (token.isNullOrBlank()) return false
+        val studentId = prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: ""
         ElJurApi.configure(prefs.getString("vendor", null))
 
         // Заодно проверяем OTA-обновления (в фоне, с уведомлением при наличии новой версии).
@@ -285,7 +286,7 @@ object DiaryNotifications {
 
         val fetched = runBlocking {
             try {
-                val period = ElJurApi.currentPeriod(token)
+                val period = ElJurApi.currentPeriod(token, studentId)
                 coroutineScope {
                     val marksAsync = async {
                         try { ElJurApi.marks(token, period.first, period.second).recent } catch (e: Exception) { emptyList() }

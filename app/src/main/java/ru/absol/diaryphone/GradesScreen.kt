@@ -44,6 +44,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -89,6 +90,11 @@ fun GradesScreen(
     finalSubjects: List<FinalSubject> = emptyList(),
     homeworkDays: List<HomeworkDay> = DemoData.homeworkDays,
     homework: List<HomeworkItem> = DemoData.homework,
+    studentPeriods: List<ElJurApi.StudentPeriod> = emptyList(),
+    selectedPeriodId: String = "",
+    currentPeriodId: String = "",
+    periodsLoading: Boolean = false,
+    onSelectPeriod: (ElJurApi.StudentPeriod) -> Unit = {},
     focusSubject: String? = null,
     onFocusHandled: () -> Unit = {},
     onMarkClick: (MarkItem) -> Unit = {},
@@ -273,6 +279,15 @@ fun GradesScreen(
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (studentPeriods.isNotEmpty()) {
+                    PeriodSelectorCard(
+                        periods = studentPeriods,
+                        selectedPeriodId = selectedPeriodId,
+                        currentPeriodId = currentPeriodId,
+                        loading = periodsLoading,
+                        onSelect = onSelectPeriod
+                    )
+                }
                 SmallButton(
                     label = "Прогноз и цели",
                     icon = R.drawable.ic_star,
@@ -431,6 +446,15 @@ fun GradesScreen(
                         Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (studentPeriods.isNotEmpty()) {
+                            PeriodSelectorCard(
+                                periods = studentPeriods,
+                                selectedPeriodId = selectedPeriodId,
+                                currentPeriodId = currentPeriodId,
+                                loading = periodsLoading,
+                                onSelect = onSelectPeriod
+                            )
+                        }
                         SmallButton(
                             label = "Прогноз и цели",
                             icon = R.drawable.ic_star,
@@ -1681,6 +1705,87 @@ private fun MarkRow(mark: MarkItem, onClick: () -> Unit) {
                 color = colors.accentLight,
                 fontSize = 11.ssp,
                 maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun PeriodSelectorCard(
+    periods: List<ElJurApi.StudentPeriod>,
+    selectedPeriodId: String,
+    currentPeriodId: String,
+    loading: Boolean,
+    onSelect: (ElJurApi.StudentPeriod) -> Unit
+) {
+    val colors = DiaryColors.current
+    val available = remember(periods) { periods.filter { it.days.isNotBlank() } }
+    if (available.isEmpty()) return
+    val selected = available.firstOrNull { it.id == selectedPeriodId }
+    val parseFormat = remember { SimpleDateFormat("yyyyMMdd", Locale.ROOT) }
+    val showFormat = remember { SimpleDateFormat("dd.MM.yyyy", Locale.ROOT) }
+    val dateRange = remember(selected?.id) {
+        val start = selected?.start?.let { raw ->
+            runCatching { parseFormat.parse(raw) }.getOrNull()
+        }
+        val end = selected?.end?.let { raw ->
+            runCatching { parseFormat.parse(raw) }.getOrNull()
+        }
+        if (start != null && end != null) {
+            "${showFormat.format(start)} – ${showFormat.format(end)}"
+        } else ""
+    }
+    GlassCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "ПЕРИОД",
+                color = colors.accentLight,
+                fontSize = 9.ssp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+            Spacer(Modifier.weight(1f))
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.accentLight
+                )
+            } else {
+                Text(
+                    if (selectedPeriodId == currentPeriodId) "текущий" else "прошлый",
+                    color = colors.textMuted,
+                    fontSize = 10.ssp
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            available.forEach { period ->
+                val isSelected = period.id == selectedPeriodId
+                GradeFilterChip(
+                    label = period.title.ifBlank { period.id },
+                    selected = isSelected,
+                    onClick = {
+                        if (!loading && !isSelected) onSelect(period)
+                    }
+                )
+            }
+        }
+        if (dateRange.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                dateRange,
+                color = colors.textMuted,
+                fontSize = 10.ssp
             )
         }
     }

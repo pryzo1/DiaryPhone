@@ -98,7 +98,10 @@ private data class LoadedData(
     val homeworkDays: List<HomeworkDay>,
     val weekSchedule: List<ElJurApi.DaySchedule>,
     val finalSubjects: List<FinalSubject>,
-    val studentTitle: String = ""
+    val studentTitle: String = "",
+    val periods: List<ElJurApi.StudentPeriod> = emptyList(),
+    val periodId: String = "",
+    val currentPeriodId: String = ""
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -190,6 +193,14 @@ fun DiaryApp() {
     var homeworkDays by remember { mutableStateOf(if (demoMode) DemoData.homeworkDays else cached?.homeworkDays ?: emptyList()) }
     var weekSchedule by remember { mutableStateOf(if (demoMode) DemoData.schedule else cached?.weekSchedule ?: emptyList()) }
     var finalSubjects by remember { mutableStateOf(if (demoMode) DemoData.finalSubjects else cached?.finalSubjects ?: emptyList()) }
+    // Учебные периоды (четверти/полугодия) и выбранный период для экрана оценок.
+    var periods by remember { mutableStateOf(if (demoMode) emptyList() else cached?.periods ?: emptyList()) }
+    var currentPeriodId by remember { mutableStateOf(if (demoMode) "" else cached?.currentPeriodId ?: "") }
+    var selectedPeriodId by remember { mutableStateOf(if (demoMode) "" else cached?.periodId ?: "") }
+    // Период, выбранный пользователем вручную; пусто — следуем за текущим.
+    var manualPeriodId by remember { mutableStateOf("") }
+    var loadingPeriod by remember { mutableStateOf(false) }
+    var periodRequestSeq by remember { mutableIntStateOf(0) }
     var isReal by remember { mutableStateOf(cached != null || demoMode) }
     // «Что нового» после обновления приложения.
     var whatsNewVersion by remember { mutableStateOf<String?>(null) }
@@ -280,25 +291,37 @@ fun DiaryApp() {
                 }
             }
         }
+        val requestedPeriodId = manualPeriodId
         val loaded = withContext(Dispatchers.IO) {
-            val period = ElJurApi.currentPeriod(authToken, expectedStudent)
+            val periodData = ElJurApi.periods(authToken, expectedStudent)
+            val studentId = periodData.studentId.ifBlank { expectedStudent }
+            val currentPeriod = ElJurApi.defaultPeriod(periodData.periods)
+                ?: throw ElJurApi.ApiException("Не найден учебный период")
+            val selectedPeriod = if (requestedPeriodId.isNotBlank()) {
+                periodData.periods.firstOrNull { it.id == requestedPeriodId } ?: currentPeriod
+            } else currentPeriod
+            val viewingCurrent = selectedPeriod.id == currentPeriod.id
             // Все запросы к дневнику идут параллельно: вместо четырёх
             // последовательных обращений к серверу ждём одно самое долгое.
             coroutineScope {
-                val diaryAsync = async { ElJurApi.diary(authToken, period.first, period.second) }
-                val marksAsync = async { ElJurApi.marks(authToken, period.first, period.second) }
+                // Дневник и расписание — всегда за текущий период (сегодняшние уроки и ДЗ).
+                val diaryAsync = async { ElJurApi.diary(authToken, studentId, currentPeriod.days) }
+                // Оценки — за выбранный период.
+                val marksAsync = async { ElJurApi.marks(authToken, studentId, selectedPeriod.days) }
                 // Расписание может быть недоступно — не блокируем из-за него оценки и уроки.
                 val scheduleAsync = async {
                     try {
-                        ElJurApi.schedule(authToken, period.first, period.second)
+                        ElJurApi.schedule(authToken, studentId, currentPeriod.days)
                     } catch (e: Exception) {
                         emptyList()
                     }
                 }
-                // Лента «последних оценок» с сайта; если недоступна — берём даты из getmarks.
+                // Лента «последних оценок» с сайта нужна только для текущего периода;
+                // для прошлых берём даты из getmarks за этот период.
                 val updatesAsync = async {
+                    if (!viewingCurrent) return@async emptyList()
                     try {
-                        ElJurApi.recentUpdates(authToken, period.first)
+                        ElJurApi.recentUpdates(authToken, studentId)
                     } catch (e: Exception) {
                         emptyList()
                     }
@@ -306,7 +329,7 @@ fun DiaryApp() {
                 // Итоговые оценки; раздел не критичен для остального дневника.
                 val finalAsync = async {
                     try {
-                        ElJurApi.finalAssessments(authToken, period.first)
+                        ElJurApi.finalAssessments(authToken, studentId)
                     } catch (e: Exception) {
                         emptyList()
                     }
@@ -321,19 +344,23 @@ fun DiaryApp() {
                 LoadedData(
                     lessons = diary.lessons,
                     subjects = marks.subjects,
-                    updates = updatesFromApi,
+                    updates = if (updatesFromApi.isNotEmpty()) updatesFromApi else marks.recent,
                     allMarks = combined,
                     homework = diary.homework,
                     homeworkDays = diary.homeworkDays,
                     weekSchedule = schedule,
                     finalSubjects = finalFromApi,
-                    studentTitle = diary.studentTitle
+                    studentTitle = diary.studentTitle,
+                    periods = periodData.periods,
+                    periodId = selectedPeriod.id,
+                    currentPeriodId = currentPeriod.id
                 )
             }
         }
-        // Пока шла загрузка, пользователь мог переключить аккаунт или ребёнка — старые данные не применяем.
+        // Пока шла загрузка, пользователь мог переключить аккаунт, ребёнка или период — старые данные не применяем.
         if (prefs.getString("token", null) != authToken ||
-            (prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: "") != expectedStudent
+            (prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: "") != expectedStudent ||
+            manualPeriodId != requestedPeriodId
         ) return
         DiaryCache.save(
             prefs,
@@ -346,7 +373,10 @@ fun DiaryApp() {
                 homework = loaded.homework,
                 homeworkDays = loaded.homeworkDays,
                 weekSchedule = loaded.weekSchedule,
-                finalSubjects = loaded.finalSubjects
+                finalSubjects = loaded.finalSubjects,
+                periods = loaded.periods,
+                periodId = loaded.periodId,
+                currentPeriodId = loaded.currentPeriodId
             )
         )
         lessons = loaded.lessons
@@ -357,6 +387,9 @@ fun DiaryApp() {
         homeworkDays = loaded.homeworkDays
         weekSchedule = loaded.weekSchedule
         finalSubjects = loaded.finalSubjects
+        periods = loaded.periods
+        currentPeriodId = loaded.currentPeriodId
+        selectedPeriodId = loaded.periodId
         isReal = true
         val resolvedName = loaded.studentTitle.trim()
         if (resolvedName.isNotBlank() && currentStudentId == expectedStudent) {
@@ -379,6 +412,75 @@ fun DiaryApp() {
                 error = e.message?.ifBlank { null } ?: "Не удалось загрузить данные"
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    /** Переключает четверть/полугодие: подгружает оценки только за выбранный период. */
+    fun selectPeriod(period: ElJurApi.StudentPeriod) {
+        if (demoMode || authLoading) return
+        val currentToken = token ?: return
+        if (period.days.isBlank()) return
+        if (period.id == selectedPeriodId && !loadingPeriod) return
+        val previousPeriodId = selectedPeriodId
+        val previousManual = manualPeriodId
+        val requestId = ++periodRequestSeq
+        manualPeriodId = period.id
+        selectedPeriodId = period.id
+        loadingPeriod = true
+        scope.launch {
+            try {
+                val expectedStudent = prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: ""
+                val loaded = withContext(Dispatchers.IO) {
+                    val marks = ElJurApi.marks(currentToken, expectedStudent, period.days)
+                    // Для текущего периода подмешиваем ленту обновлений (комментарии/типы работ).
+                    val updatesFromApi = if (period.id == currentPeriodId) {
+                        try {
+                            ElJurApi.recentUpdates(currentToken, expectedStudent)
+                        } catch (e: Exception) {
+                            emptyList()
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    Triple(
+                        marks.subjects,
+                        if (updatesFromApi.isNotEmpty()) updatesFromApi else marks.recent,
+                        mergeMarks(marks.recent, updatesFromApi)
+                    )
+                }
+                if (prefs.getString("token", null) != currentToken ||
+                    (prefs.getString(AccountStore.KEY_STUDENT_ID, "") ?: "") != expectedStudent ||
+                    manualPeriodId != period.id
+                ) return@launch
+                subjects = loaded.first
+                updates = loaded.second
+                allMarks = loaded.third
+                DiaryCache.save(
+                    prefs,
+                    accountKey(currentToken, expectedStudent),
+                    DiaryCache.Snapshot(
+                        lessons = lessons,
+                        subjects = subjects,
+                        updates = updates,
+                        allMarks = allMarks,
+                        homework = homework,
+                        homeworkDays = homeworkDays,
+                        weekSchedule = weekSchedule,
+                        finalSubjects = finalSubjects,
+                        periods = periods,
+                        periodId = period.id,
+                        currentPeriodId = currentPeriodId
+                    )
+                )
+            } catch (e: Exception) {
+                if (manualPeriodId == period.id) {
+                    manualPeriodId = previousManual
+                    selectedPeriodId = previousPeriodId
+                }
+                error = e.message?.ifBlank { null } ?: "Не удалось загрузить оценки за период"
+            } finally {
+                if (requestId == periodRequestSeq) loadingPeriod = false
             }
         }
     }
@@ -433,6 +535,12 @@ fun DiaryApp() {
         homeworkDays = emptyList()
         weekSchedule = emptyList()
         finalSubjects = emptyList()
+        periods = emptyList()
+        currentPeriodId = ""
+        selectedPeriodId = ""
+        manualPeriodId = ""
+        loadingPeriod = false
+        periodRequestSeq++
         popupMark = null
         popupVisible = false
         showSearch = false
@@ -636,6 +744,12 @@ fun DiaryApp() {
         homeworkDays = DemoData.homeworkDays
         weekSchedule = DemoData.schedule
         finalSubjects = DemoData.finalSubjects
+        periods = emptyList()
+        currentPeriodId = ""
+        selectedPeriodId = ""
+        manualPeriodId = ""
+        loadingPeriod = false
+        periodRequestSeq++
         popupMark = null
         popupVisible = false
         showSearch = false
@@ -656,6 +770,12 @@ fun DiaryApp() {
         homeworkDays = emptyList()
         weekSchedule = emptyList()
         finalSubjects = emptyList()
+        periods = emptyList()
+        currentPeriodId = ""
+        selectedPeriodId = ""
+        manualPeriodId = ""
+        loadingPeriod = false
+        periodRequestSeq++
         popupMark = null
         popupVisible = false
         showSearch = false
@@ -706,6 +826,12 @@ fun DiaryApp() {
         homeworkDays = emptyList()
         weekSchedule = emptyList()
         finalSubjects = emptyList()
+        periods = emptyList()
+        currentPeriodId = ""
+        selectedPeriodId = ""
+        manualPeriodId = ""
+        loadingPeriod = false
+        periodRequestSeq++
         popupMark = null
         popupVisible = false
         accounts = emptyList()
@@ -1238,6 +1364,11 @@ fun DiaryApp() {
                                                 finalSubjects = finalSubjects,
                                                 homeworkDays = homeworkDays,
                                                 homework = homework,
+                                                studentPeriods = periods,
+                                                selectedPeriodId = selectedPeriodId,
+                                                currentPeriodId = currentPeriodId,
+                                                periodsLoading = loadingPeriod,
+                                                onSelectPeriod = { period -> selectPeriod(period) },
                                                 focusSubject = focusSubject,
                                                 onFocusHandled = { focusSubject = null },
                                                 onMarkClick = { mark ->

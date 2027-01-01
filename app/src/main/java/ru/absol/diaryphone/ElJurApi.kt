@@ -141,12 +141,20 @@ object ElJurApi {
     private fun parseDate(value: String?): Long? = try {
         if (value.isNullOrBlank()) null
         else {
-            val pattern = if (value.contains('-')) "yyyy-MM-dd" else "yyyyMMdd"
-            SimpleDateFormat(pattern, Locale.ROOT).parse(value)?.time
+            val datePart = value.trim().substringBefore(' ').substringBefore('T')
+            val pattern = when {
+                datePart.contains('.') -> "dd.MM.yyyy"
+                datePart.contains('-') -> "yyyy-MM-dd"
+                else -> "yyyyMMdd"
+            }
+            SimpleDateFormat(pattern, Locale.ROOT).apply { isLenient = false }.parse(datePart)?.time
         }
     } catch (e: Exception) {
         null
     }
+
+    private fun periodDate(date: Long): String =
+        SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date(date))
 
     private fun normalizeTime(raw: String?): String {
         if (raw.isNullOrBlank()) return "--:--"
@@ -186,6 +194,23 @@ object ElJurApi {
 
     /** Ученик, доступный аккаунту: у родителя в одном аккаунте их может быть несколько. */
     data class StudentInfo(val id: String, val title: String = "")
+
+    /** Учебный период (четверть, триместр, полугодие) ученика из getperiods. */
+    data class StudentPeriod(
+        val id: String,
+        val title: String,
+        val start: String = "",
+        val end: String = "",
+        /** Диапазон для API: "yyyyMMdd-yyyyMMdd". */
+        val days: String = "",
+        val disabled: Boolean = false
+    )
+
+    data class StudentPeriods(
+        val studentId: String,
+        val studentTitle: String = "",
+        val periods: List<StudentPeriod> = emptyList()
+    )
 
     /**
      * Редирект после ЕСИА даёт v_token. Обмениваем его на список аккаунтов/школ:
@@ -239,19 +264,18 @@ object ElJurApi {
      * Все ученики аккаунта вместе с их периодами (getperiods).
      * Родительский аккаунт ЭлЖур возвращает сразу нескольких детей.
      */
-    private fun studentEntries(token: String): List<Pair<StudentInfo, JSONArray>> {
+    private fun studentEntries(token: String): List<Pair<StudentInfo, JSONObject>> {
         // Как в официальном приложении: без параметра student сервер отдаёт всех учеников аккаунта.
         val result = request(
             "GET", "getperiods",
             mapOf("weeks" to "false", "show_disabled" to "false"),
             token
         )
-        val entries = mutableListOf<Pair<StudentInfo, JSONArray>>()
+        val entries = mutableListOf<Pair<StudentInfo, JSONObject>>()
         fun add(rawId: String, obj: JSONObject) {
             val id = rawId.trim().ifBlank { obj.optString("name").trim() }
             if (id.isBlank()) return
-            val periods = obj.optJSONArray("periods") ?: JSONArray()
-            entries.add(StudentInfo(id, obj.optString("title").trim()) to periods)
+            entries.add(StudentInfo(id, obj.optString("title").trim()) to obj)
         }
         when (val raw = result.opt("students")) {
             is JSONArray -> for (i in 0 until raw.length()) {
@@ -266,6 +290,36 @@ object ElJurApi {
         return entries
     }
 
+    private fun parseStudentPeriods(studentObject: JSONObject): List<StudentPeriod> {
+        val array = studentObject.optJSONArray("periods") ?: return emptyList()
+        val result = mutableListOf<StudentPeriod>()
+        for (i in 0 until array.length()) {
+            val period = array.optJSONObject(i) ?: continue
+            val rawStart = period.optString("start").trim()
+            val rawEnd = period.optString("end").trim()
+            // API ждёт days в формате "yyyyMMdd-yyyyMMdd".
+            val start = parseDate(rawStart)?.let(::periodDate) ?: rawStart
+            val end = parseDate(rawEnd)?.let(::periodDate) ?: rawEnd
+            val days = if (start.isNotBlank() && end.isNotBlank()) "$start-$end" else ""
+            val id = period.optString("name").trim().ifBlank { days }.ifBlank { "period_$i" }
+            val title = period.optString("fullname").trim()
+                .ifBlank { period.optString("full_name").trim() }
+                .ifBlank { period.optString("title").trim() }
+                .ifBlank { id }
+            result.add(
+                StudentPeriod(
+                    id = id,
+                    title = title,
+                    start = start,
+                    end = end,
+                    days = days,
+                    disabled = period.optBoolean("disabled", false)
+                )
+            )
+        }
+        return result.sortedWith(compareBy({ it.start.ifBlank { "99999999" } }, { it.id }))
+    }
+
     /** Список учеников аккаунта: у родителя — все дети, у ученика — он сам. */
     fun students(token: String): List<StudentInfo> {
         val list = studentEntries(token).map { it.first }
@@ -273,29 +327,46 @@ object ElJurApi {
         return list
     }
 
-    /** Возвращает пару: id ученика и название текущего периода. */
-    fun currentPeriod(token: String, preferredStudent: String = ""): Pair<String, String> {
+    /** Ученик и все его учебные периоды (четверти/триместры/полугодия). */
+    fun periods(token: String, preferredStudent: String = ""): StudentPeriods {
         val entries = studentEntries(token)
         val chosen = entries.firstOrNull { it.first.id == preferredStudent } ?: entries.firstOrNull()
             ?: throw ApiException("В аккаунте не найден ученик")
-        val studentId = chosen.first.id
-        val periods = chosen.second
-        val now = System.currentTimeMillis()
-        var fallback = ""
-        for (i in 0 until periods.length()) {
-            val period = periods.optJSONObject(i) ?: continue
-            val startRaw = period.optString("start")
-            val endRaw = period.optString("end")
-            if (startRaw.isBlank() || endRaw.isBlank() || period.optBoolean("disabled", false)) continue
-            // API ждёт days в формате "20260901-20261229", а не имя периода.
-            val daysRange = "$startRaw-$endRaw"
-            if (fallback.isBlank()) fallback = daysRange
-            val start = parseDate(startRaw)
-            val end = parseDate(endRaw)?.plus(86_400_000L)
-            if (start != null && end != null && now in start..end) return studentId to daysRange
+        return StudentPeriods(
+            studentId = chosen.first.id,
+            studentTitle = chosen.first.title,
+            periods = parseStudentPeriods(chosen.second)
+        )
+    }
+
+    /**
+     * Период, который считается текущим: тот, в чьи даты попадает сейчас,
+     * иначе — последний уже начавшийся (на каникулах между четвертями),
+     * иначе — первый доступный.
+     */
+    fun defaultPeriod(
+        periods: List<StudentPeriod>,
+        now: Long = System.currentTimeMillis()
+    ): StudentPeriod? {
+        if (periods.isEmpty()) return null
+        val usable = periods.filter { !it.disabled && it.days.isNotBlank() }.ifEmpty { periods }
+        val sorted = usable.sortedBy { parseDate(it.start) ?: Long.MAX_VALUE }
+        val current = sorted.firstOrNull { period ->
+            val start = parseDate(period.start) ?: return@firstOrNull false
+            val end = parseDate(period.end) ?: return@firstOrNull false
+            now >= start && now < end + 86_400_000L
         }
-        if (fallback.isBlank()) throw ApiException("Не найден учебный период")
-        return studentId to fallback
+        if (current != null) return current
+        return sorted.lastOrNull { (parseDate(it.start) ?: Long.MAX_VALUE) <= now }
+            ?: sorted.firstOrNull()
+    }
+
+    /** Возвращает пару: id ученика и диапазон дней текущего периода. */
+    fun currentPeriod(token: String, preferredStudent: String = ""): Pair<String, String> {
+        val data = periods(token, preferredStudent)
+        val chosen = defaultPeriod(data.periods) ?: throw ApiException("Не найден учебный период")
+        if (chosen.days.isBlank()) throw ApiException("Не найден учебный период")
+        return data.studentId to chosen.days
     }
 
     fun diary(token: String, student: String, days: String): DiaryResult {

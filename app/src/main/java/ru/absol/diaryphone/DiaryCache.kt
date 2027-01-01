@@ -20,7 +20,10 @@ object DiaryCache {
         val homework: List<HomeworkItem>,
         val homeworkDays: List<HomeworkDay>,
         val weekSchedule: List<ElJurApi.DaySchedule>,
-        val finalSubjects: List<FinalSubject> = emptyList()
+        val finalSubjects: List<FinalSubject> = emptyList(),
+        val periods: List<ElJurApi.StudentPeriod> = emptyList(),
+        val periodId: String = "",
+        val currentPeriodId: String = ""
     )
 
     fun save(prefs: SharedPreferences, token: String, snapshot: Snapshot) {
@@ -34,6 +37,9 @@ object DiaryCache {
             root.put("homeworkDays", homeworkDaysJson(snapshot.homeworkDays))
             root.put("schedule", scheduleJson(snapshot.weekSchedule))
             root.put("finalSubjects", finalSubjectsJson(snapshot.finalSubjects))
+            root.put("periods", periodsJson(snapshot.periods))
+            root.put("periodId", snapshot.periodId)
+            root.put("currentPeriodId", snapshot.currentPeriodId)
             prefs.edit()
                 .putString(KEY_DATA, root.toString())
                 .putString(KEY_TOKEN, token)
@@ -56,7 +62,10 @@ object DiaryCache {
                 homework = homeworkFrom(root.optJSONArray("homework")),
                 homeworkDays = homeworkDaysFrom(root.optJSONArray("homeworkDays")),
                 weekSchedule = scheduleFrom(root.optJSONArray("schedule")),
-                finalSubjects = finalSubjectsFrom(root.optJSONArray("finalSubjects"))
+                finalSubjects = finalSubjectsFrom(root.optJSONArray("finalSubjects")),
+                periods = periodsFrom(root.optJSONArray("periods")),
+                periodId = root.optString("periodId"),
+                currentPeriodId = root.optString("currentPeriodId")
             )
         } catch (e: Exception) {
             null
@@ -260,6 +269,36 @@ object DiaryCache {
             FinalSubject(
                 subject = item.optString("subject"),
                 marks = marks
+            )
+        }
+    }
+
+    private fun periodsJson(list: List<ElJurApi.StudentPeriod>): JSONArray = JSONArray().apply {
+        list.forEach { period ->
+            put(JSONObject().apply {
+                put("id", period.id)
+                put("title", period.title)
+                put("start", period.start)
+                put("end", period.end)
+                put("days", period.days)
+                put("disabled", period.disabled)
+            })
+        }
+    }
+
+    private fun periodsFrom(array: JSONArray?): List<ElJurApi.StudentPeriod> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id")
+            if (id.isBlank()) return@mapNotNull null
+            ElJurApi.StudentPeriod(
+                id = id,
+                title = item.optString("title").ifBlank { id },
+                start = item.optString("start"),
+                end = item.optString("end"),
+                days = item.optString("days"),
+                disabled = item.optBoolean("disabled", false)
             )
         }
     }
